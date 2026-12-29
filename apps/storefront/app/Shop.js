@@ -11,7 +11,7 @@ async function rpc(fn, body) {
 
 export default function Shop({ slug }) {
   const [shop, setShop] = useState(), [q, setQ] = useState(''), [branch, setBranch] = useState(''), [cart, setCart] = useState({})
-  const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), id = useRef(), key = slug ?? (typeof window === 'undefined' ? '' : location.hostname)
+  const [msg, setMsg] = useState(''), [cat, setCat] = useState(''), [busy, setBusy] = useState(false), id = useRef(), key = slug ?? (typeof window === 'undefined' ? '' : location.hostname)
   useEffect(() => { rpc('shop_get', { p_key: key }).then(s => { setShop(s); setBranch(s?.branches[0]?.id); if (s) document.title = s.brand }).catch(e => { setShop(null); setMsg(e.message) }) }, [slug])
   if (shop === undefined) return <main>Loading…</main>
   if (!shop) return <main>This shop is not available. {msg}</main>
@@ -35,8 +35,11 @@ export default function Shop({ slug }) {
     <main>
       <p role="status"><strong>{msg}</strong></p>
       <p><input type="search" placeholder="Search products" value={q} onChange={e => setQ(e.target.value)} />{' '}
+        <select aria-label="Category" value={cat} onChange={e => setCat(e.target.value)}><option value="">All categories</option>
+          {[...new Set(shop.products.map(p => p.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}</select>{' '}
         <select value={branch} onChange={e => { setBranch(e.target.value); id.current = undefined }}>{shop.branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></p>
-      <div className="grid">{shop.products.filter(p => p.name.toLowerCase().includes(q.toLowerCase())).map(p => <article key={p.id}>
+      <div className="grid">{shop.products.filter(p => (!cat || p.category === cat) && p.name.toLowerCase().includes(q.toLowerCase())).map(p => <article key={p.id}>
+        {p.image && <img src={'https://nepotixrblmsidelwrzc.supabase.co/storage/v1/object/public/products/' + p.image} alt={p.name} loading="lazy" />}
         <strong>{p.name}</strong><span>KSh {p.price} per {p.unit}</span><small>{p.in.includes(branch) ? 'In stock' : 'Ask about availability'}</small>
         <input type="number" min="0" step="any" aria-label={'Quantity of ' + p.name} placeholder="Quantity" value={cart[p.id] ?? ''} onChange={e => set(p.id, e.target.value)} />
       </article>)}</div>

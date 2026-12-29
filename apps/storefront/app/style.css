@@ -5,3 +5,4 @@ main{max-width:64rem;margin:auto;padding:1rem}
 article,form{background:#fff;border:1px solid #e3dfd6;border-radius:12px;padding:1rem;display:grid;gap:.5rem}
 input,select,button{font:inherit;padding:.7rem;border-radius:8px;border:1px solid #bbb5aa}
 button{background:var(--brand,#f2c230);border:0;font-weight:600}button:disabled{opacity:.5}form{margin-top:1.5rem}
+img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}

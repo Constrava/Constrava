@@ -11,6 +11,10 @@ grant usage on schema public to anon, authenticated;
 create schema auth; create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
 grant usage on schema auth to authenticated;
+create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects(bucket_id text, name text); alter table storage.objects enable row level security;
+create function storage.foldername(n text) returns text[] language sql as $$select string_to_array(n,'/')$$;
+grant usage on schema storage to authenticated; grant insert on storage.objects to authenticated;
 SQL
 for f in supabase/migrations/*.sql; do $P -f "$f"; done
 U1=00000000-0000-0000-0000-000000000001; U2=00000000-0000-0000-0000-000000000002
@@ -105,3 +109,7 @@ if anon "select count(*) from web_orders" >/dev/null 2>&1; then echo "FAIL guest
 denied "other tenant cannot accept" $U2 "select decide_order('$O',true)"
 as $U1 "select decide_order('$O',true)" >/dev/null; as $U1 "select decide_order('$O',true)" >/dev/null
 check "accepting twice deducts once" "$($P -c "select on_hand::int from stock where branch_id='$B'")" $((s0-1))
+up(){ echo "insert into storage.objects values('products','$T/x.jpg')"; }
+denied "other tenant cannot upload my photos" $U2 "$(up)"
+as $U1 "$(up)" >/dev/null && echo "PASS owner can upload a photo"
+denied "photo path must be own folder" $U1 "update products set image_path='other/x.jpg' where id='$I'"
