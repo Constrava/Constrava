@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Till from './Till'
+import Reports from './Reports'
 import Customers from './Customers'
 import { Settings, Units } from './Setup'
 import Login from './Login'
@@ -63,7 +64,7 @@ export default function Page() {
     setMsg(r.error ? 'Product saved, but: ' + r.error.message : 'Product added.'); el.reset(); loadProducts()
   }
   const boss = ['owner', 'manager'].includes(me?.role), keeper = boss || me?.role === 'storekeeper'
-  const tabs = [me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Products', keeper && 'Buying',
+  const tabs = [me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Reports', boss && 'Products', keeper && 'Buying',
     me?.role !== 'storekeeper' && 'Online', keeper && 'Team', me?.role === 'owner' && 'Settings'].filter(Boolean)
   useEffect(() => { if (me) setTab(me.role === 'storekeeper' ? 'Buying' : 'Till') }, [me?.role])
 
@@ -89,7 +90,8 @@ export default function Page() {
       {me && <>
         {me.role !== 'storekeeper' && <div hidden={tab !== 'Till'}><Till key={branch} db={db} me={me} branch={branch} products={products} onLock={setLocked}
           onSold={id => { setSold(id); setTab('Sales'); loadProducts() }} /></div>}
-        {tab === 'Customers' && <Customers db={db} me={me} />}
+        {tab === 'Customers' && <Customers db={db} me={me} branch={branch} />}
+        {tab === 'Reports' && <Reports db={db} branch={branch} products={products} />}
         {tab === 'Sales' && <Sales db={db} role={me.role} branch={branch} tick={products} openId={sold} />}
         {tab === 'Cash & stock' && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
         {tab === 'Products' && <>

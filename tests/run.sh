@@ -136,3 +136,17 @@ as $U1 "$(credit $CK "'$CU'")" >/dev/null && echo "PASS credit sale retry accept
 check "balance owed counted once" "$(as $U1 'select balance::int from customer_balances')" 800
 denied "credit limit enforced" $U1 "$(credit $(uuidgen) "'$CU'")"
 check "other tenant sees no customers" "$(as $U2 'select count(*) from customer_balances')" 0
+$P -c "update customers set credit_limit=5000 where id='$CU'"; as $U1 "select receive_stock('$B','$I',5)" >/dev/null
+as $U1 "$(credit $(uuidgen) "'$CU'")" >/dev/null
+PK=$(uuidgen); pc(){ echo "select pay_customer('$1','$B','$CU','mpesa_manual',$2,'$3')"; }
+as $U1 "$(pc $PK 1000 ABCDE12345)" >/dev/null; as $U1 "$(pc $PK 1000 ABCDE12345)" >/dev/null
+check "one payment spread oldest first, once" "$($P -c "select string_agg(amount::int::text,',' order by amount desc) from payments where receipt_id='$PK'")" "800,200"
+denied "M-Pesa code cannot be reused" $U1 "$(pc $(uuidgen) 100 ABCDE12345)"
+denied "cannot pay more than owed" $U1 "$(pc $(uuidgen) 601 ABCDE12346)"
+as $U1 "select close_cash('$(uuidgen)','$B',0)" >/dev/null
+as $U1 "insert into expenses(id,tenant_id,branch_id,amount,category) values(gen_random_uuid(),'$T','$B',200,'Transport')" >/dev/null
+check "till expense lowers expected cash" "$(as $U1 "select close_cash('$(uuidgen)','$B',0)::int")" 200
+as $U1 "select save_quote('$(uuidgen)','$B','Site A','$L1','retail')" >/dev/null
+check "quotation priced by server" "$($P -c 'select total::int from quotes')" 800
+check "report totals expenses" "$(as $U1 "select (daily_report('$B',(now() at time zone 'Africa/Nairobi')::date)->>'expenses')::numeric::int")" 200
+denied "other tenant cannot read report" $U2 "select daily_report('$B',current_date)"

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 const values = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)) }
 
-export default function Customers({ db, me }) {
+export default function Customers({ db, me, branch }) {
   const [list, setList] = useState([]), [open, setOpen] = useState(), [sales, setSales] = useState([]), [msg, setMsg] = useState('')
   const boss = me.role !== 'cashier', keys = useRef({})
   const load = () => db.from('customer_balances').select('*').order('name').then(r => r.error ? setMsg(r.error.message) : setList(r.data))
@@ -30,6 +30,12 @@ export default function Customers({ db, me }) {
       {list.map(c => <div className="row" key={c.id}><span>{c.name} · {c.phone} · owes {c.balance} of {c.credit_limit}</span><button onClick={() => statement(c.id)}>Statement</button></div>)}
     </section>
     {who && <section className="receipt"><h2>Statement: {who.name}, {new Date().toLocaleDateString('en-KE')}</h2>
+      <form onChange={() => delete keys.current.all} onSubmit={async e => { const f = values(e); keys.current.all ??= crypto.randomUUID()
+        const ok = await run(e, db.rpc('pay_customer', { p_key: keys.current.all, p_branch: branch, p_customer: who.id, p_method: f.method, p_amount: f.amount, p_reference: f.method === 'cash' ? null : f.reference }), 'Payment applied, oldest first.')
+        if (ok) delete keys.current.all }}>
+        <input name="amount" type="number" min="0.01" step="0.01" placeholder="Pay across invoices (this branch)" required />
+        <select name="method"><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa</option></select><input name="reference" placeholder="M-Pesa code" /><button>Apply</button>
+      </form>
       {sales.map(s => <form className="row" key={s.id} onChange={() => delete keys.current[s.id]} onSubmit={async e => { const f = values(e); keys.current[s.id] ??= crypto.randomUUID()
         const ok = await run(e, db.rpc('record_payment', { p_sale: s.id, p_key: keys.current[s.id], p_method: f.method, p_amount: f.amount, p_reference: f.method === 'cash' ? null : f.reference }), 'Payment recorded.')
         if (ok) delete keys.current[s.id] }}>

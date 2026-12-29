@@ -35,6 +35,16 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
     setMsg(method === 'cash' && +given > total ? `Sale done. Change KSh ${(given - total).toFixed(2)}` : 'Sale done.')
     setCart([]); setCustomer(''); setGiven(''); setRef(''); fresh(); onSold(data)
   }
+  const [quotes, setQuotes] = useState([]), [who, setWho] = useState(''), [shown, setShown] = useState(), quoteKey = useRef()
+  const loadQuotes = () => db.from('quotes').select('*').eq('branch_id', branch).order('created_at', { ascending: false }).limit(8).then(r => setQuotes(r.data ?? []))
+  useEffect(() => { loadQuotes() }, [])
+  useEffect(() => { quoteKey.current = undefined }, [cart, who, tier])
+  async function quote() {
+    quoteKey.current ??= crypto.randomUUID()
+    const { error } = await db.rpc('save_quote', { p_key: quoteKey.current, p_branch: branch, p_customer: who, p_tier: tier, p_lines: lines.map(l => ({ product_id: l.id, unit: l.unit, qty: +l.qty })) })
+    setMsg(error ? error.message : 'Quotation saved below.'); if (!error) loadQuotes()
+  }
+  function use(x) { setTier(x.tier); setCart(x.lines.map(l => ({ id: l.product_id, unit: l.unit, qty: l.qty }))); fresh(); setMsg('Quotation loaded at today’s prices. Check the total.') }
   const short = method === 'cash' && given !== '' && +given < total
 
   return <div className="till">
@@ -58,6 +68,17 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
       {method === 'mpesa_manual' && <input placeholder="M-Pesa code" value={ref} disabled={locked} onChange={e => { setRef(e.target.value); fresh() }} />}
       {short && <small>Part payment: the rest stays as a balance.</small>}
       <button className="wide" disabled={busy || !lines.length || lines.some(l => !(l.qty > 0) || l.price === undefined) || (method === 'cash' && given !== '' && !(+given > 0))} onClick={pay}>Complete sale</button>
+      <input placeholder="Name on quotation" value={who} onChange={e => setWho(e.target.value)} />
+      <button className="alt" disabled={locked || !lines.length || lines.some(l => !(l.qty > 0))} onClick={quote}>Save as quotation</button>
     </section>
+    <section><h2>Recent quotations</h2>
+      {quotes.map(x => <div className="row" key={x.id}><span>{x.customer} · KSh {x.total}</span><span>
+        <button className="alt" onClick={() => setShown(x)}>View</button> <button className="alt" disabled={locked || (me.role === 'cashier' && x.tier !== 'retail')} onClick={() => use(x)}>Load</button></span></div>)}
+    </section>
+    {shown && <section className="receipt"><h2>Quotation {shown.id.slice(0, 8).toUpperCase()} for {shown.customer}</h2>
+      <div className="row"><span>Date: {new Date(shown.created_at).toLocaleDateString('en-KE')}</span></div>
+      {shown.lines.map((l, i) => <div className="row" key={i}><span>{l.qty} {l.unit} {l.name} @ {l.price}</span><span>{(l.qty * l.price).toFixed(2)}</span></div>)}
+      <div className="row"><strong>Total</strong><strong>KSh {shown.total}</strong></div><button onClick={() => window.print()}>Print</button>
+    </section>}
   </div>
 }
