@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Login from './Login'
 import Counter from './Counter'
+import Online from './Online'
 import Team, { Invites } from './Team'
 import Purchasing from './Purchasing'
 
@@ -106,6 +107,7 @@ export default function Page() {
           <button disabled={busy || !lines.length || lines.some(p => !(cart[p.id] > 0))} onClick={sell}>Complete sale</button></div>
       </section>
       {me && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
+      {me && me.role !== 'storekeeper' && <Online db={db} me={me} branch={branch} onChange={loadProducts} />}
       <Sales db={db} role={me?.role} branch={branch} tick={products} />
       {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Team db={db} me={me} branches={branches} branch={branch} products={products} onChange={() => { loadBranches(); loadProducts() }} />}
       {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Purchasing db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}

@@ -92,3 +92,16 @@ denied "return lowers what can still be paid" $U1 "$(pay $(uuidgen) 1)"
 check "cash-up variance" "$(as $U1 "select close_cash('$(uuidgen)','$B',750)::int")" -50
 check "cash not counted twice" "$(as $U1 "select close_cash('$(uuidgen)','$B',0)::int")" 0
 denied "cannot adjust below zero" $U1 "select adjust_stock('$(uuidgen)','$B','$I',-999,'count')"
+$P -c "grant usage on schema public to anon"
+as $U1 "insert into storefronts(tenant_id,brand,published) values('$T','Urbanmark Hardware',true)" >/dev/null
+anon(){ $P -c "set role anon" -c "$1"; }
+O=$(uuidgen); order="select place_order('$O','urbanmark','$B','Test Buyer','0700000000','collect',null,'[{\"product_id\":\"$I\",\"qty\":1}]')"
+check "guest sees published shop" "$(anon "select shop_get('urbanmark')->>'brand'")" "Urbanmark Hardware"
+check "unpublished shop hidden" "$(anon "select coalesce(shop_get('other')::text,'none')")" none
+s0=$($P -c "select on_hand::int from stock where branch_id='$B'")
+check "server prices the order" "$(anon "$order")" "800.00"
+check "order takes no stock yet" "$($P -c "select on_hand::int from stock where branch_id='$B'")" "$s0"
+if anon "select count(*) from web_orders" >/dev/null 2>&1; then echo "FAIL guests read orders"; exit 1; else echo "PASS guests cannot read orders"; fi
+denied "other tenant cannot accept" $U2 "select decide_order('$O',true)"
+as $U1 "select decide_order('$O',true)" >/dev/null; as $U1 "select decide_order('$O',true)" >/dev/null
+check "accepting twice deducts once" "$($P -c "select on_hand::int from stock where branch_id='$B'")" $((s0-1))

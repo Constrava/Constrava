@@ -1,0 +1,7 @@
+body{margin:0;font:16px system-ui,sans-serif;background:#faf9f6;color:#1c1d22}
+header{background:#1c1d22;color:#fff;padding:2rem 1rem;border-bottom:.5rem solid var(--brand)}
+main{max-width:64rem;margin:auto;padding:1rem}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))}
+article,form{background:#fff;border:1px solid #e3dfd6;border-radius:12px;padding:1rem;display:grid;gap:.5rem}
+input,select,button{font:inherit;padding:.7rem;border-radius:8px;border:1px solid #bbb5aa}
+button{background:var(--brand,#f2c230);border:0;font-weight:600}button:disabled{opacity:.5}form{margin-top:1.5rem}
