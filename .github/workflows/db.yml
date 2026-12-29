@@ -1,0 +1,13 @@
+name: database tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo systemctl start postgresql
+          chmod -R a+rX . && chmod a+x "$HOME" /home/runner/work
+          sudo -u postgres bash tests/run.sh

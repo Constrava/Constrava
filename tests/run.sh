@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run as the postgres user against a throwaway local database.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dropdb --if-exists ct; createdb ct
+P="psql -X -q -At -v ON_ERROR_STOP=1 -d ct"
+$P <<'SQL'
+do $$ begin create role anon; exception when duplicate_object then null; end $$;
+do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
+grant usage on schema public to anon, authenticated;
+create schema auth; create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
+grant usage on schema auth to authenticated;
+SQL
+$P -f supabase/migrations/0001_foundation.sql
+U1=00000000-0000-0000-0000-000000000001; U2=00000000-0000-0000-0000-000000000002
+T=10000000-0000-0000-0000-000000000001; B=20000000-0000-0000-0000-000000000001; I=30000000-0000-0000-0000-000000000001
+$P <<SQL
+insert into auth.users values('$U1'),('$U2');
+insert into tenants values('$T','Urbanmark','urbanmark'),(gen_random_uuid(),'Other','other');
+insert into branches values('$B','$T','Main');
+insert into memberships values('$T','$U1','owner',null);
+insert into memberships select id,'$U2','owner',null from tenants where slug='other';
+insert into products values('$I','$T','CEM','Cement','bag');
+insert into product_prices values('$T','$I','bag',1,'retail',800);
+SQL
+as(){ $P -c "set test.uid='$1'" -c "set role authenticated" -c "$2"; }
+check(){ [ "$2" = "$3" ] && echo "PASS $1" || { echo "FAIL $1: got $2, want $3"; exit 1; }; }
+denied(){ if as "$2" "$3" >/dev/null 2>&1; then echo "FAIL $1"; exit 1; else echo "PASS $1"; fi; }
+sell(){ echo "select post_sale('$B','$1','[{\"product_id\":\"$I\",\"unit\":\"bag\",\"qty\":$2}]')"; }
+as $U1 "select receive_stock('$B','$I',10)" >/dev/null
+check "other tenant sees no products" "$(as $U2 'select count(*) from products')" 0
+check "other tenant sees no stock" "$(as $U2 'select count(*) from stock')" 0
+denied "other tenant cannot sell" $U2 "$(sell $(uuidgen) 1)"
+denied "no direct stock edits" $U1 "update stock set on_hand=999"
+K=$(uuidgen); A=$(as $U1 "$(sell $K 2)"); Z=$(as $U1 "$(sell $K 2)")
+check "retry returns same sale" "$A" "$Z"
+check "stock deducted once" "$(as $U1 'select on_hand::int from stock')" 8
+as $U1 "$(sell $(uuidgen) 6)" >/dev/null 2>&1 & p1=$!
+as $U1 "$(sell $(uuidgen) 6)" >/dev/null 2>&1 & p2=$!
+ok=0; wait $p1 && ok=$((ok+1)); wait $p2 && ok=$((ok+1))
+check "concurrent sales: only one succeeds" $ok 1
+check "no oversell" "$(as $U1 'select on_hand::int from stock')" 2
+$P -c "update tenants set status='suspended' where id='$T'"
+check "suspended tenant locked out" "$(as $U1 'select count(*) from products')" 0
