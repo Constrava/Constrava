@@ -48,3 +48,10 @@ $P -c "insert into auth.users values('$U3')"
 as $U3 "select create_business('New Shop','new-shop','Main')" >/dev/null
 check "new owner sees only own business" "$(as $U3 'select count(*) from tenants')" 1
 denied "cannot create a second business" $U3 "select create_business('Two','two-shop','Main')"
+$P -c "update tenants set status='active' where id='$T'"
+S=$($P -c "select id from sales where total=1600")
+pay(){ echo "select record_payment('$S','$1','cash',$2)"; }
+K=$(uuidgen); as $U1 "$(pay $K 1000)" >/dev/null; as $U1 "$(pay $K 1000)" >/dev/null
+check "payment retry counted once" "$($P -c 'select sum(amount)::int from payments')" 1000
+denied "cannot overpay" $U1 "$(pay $(uuidgen) 601)"
+denied "other tenant cannot record payment" $U2 "$(pay $(uuidgen) 1)"

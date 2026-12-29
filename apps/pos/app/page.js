@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
+import Sales from './Sales'
 
 // The publishable key is designed to be public; row-level security protects the data.
 const db = createClient(
@@ -100,6 +101,7 @@ export default function Page() {
         <div className="row"><strong>Total KSh {total.toFixed(2)}</strong>
           <button disabled={busy || !lines.length || lines.some(p => !(cart[p.id] > 0))} onClick={sell}>Complete sale</button></div>
       </section>
+      <Sales db={db} branch={branch} tick={products} />
       <form onSubmit={addProduct}><h2>Add product (owner or manager)</h2>
         <input name="sku" placeholder="SKU" required /><input name="name" placeholder="Name" required />
         <input name="unit" placeholder="Unit, e.g. bag" required />
