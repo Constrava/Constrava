@@ -12,7 +12,7 @@ create schema auth; create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
 grant usage on schema auth to authenticated;
 SQL
-$P -f supabase/migrations/0001_foundation.sql
+for f in supabase/migrations/*.sql; do $P -f "$f"; done
 U1=00000000-0000-0000-0000-000000000001; U2=00000000-0000-0000-0000-000000000002
 T=10000000-0000-0000-0000-000000000001; B=20000000-0000-0000-0000-000000000001; I=30000000-0000-0000-0000-000000000001
 $P <<SQL
@@ -43,3 +43,8 @@ check "concurrent sales: only one succeeds" $ok 1
 check "no oversell" "$(as $U1 'select on_hand::int from stock')" 2
 $P -c "update tenants set status='suspended' where id='$T'"
 check "suspended tenant locked out" "$(as $U1 'select count(*) from products')" 0
+U3=00000000-0000-0000-0000-000000000003
+$P -c "insert into auth.users values('$U3')"
+as $U3 "select create_business('New Shop','new-shop','Main')" >/dev/null
+check "new owner sees only own business" "$(as $U3 'select count(*) from tenants')" 1
+denied "cannot create a second business" $U3 "select create_business('Two','two-shop','Main')"
