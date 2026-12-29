@@ -1,10 +1,13 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export default function Till({ db, me, branch, products, onSold, onLock }) {
   const [q, setQ] = useState(''), [tier, setTier] = useState('retail'), [cart, setCart] = useState([])
   const [method, setMethod] = useState('cash'), [given, setGiven] = useState(''), [ref, setRef] = useState('')
   const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [unsure, setUnsure] = useState(false), key = useRef()
+  const [customers, setCustomers] = useState([]), [customer, setCustomer] = useState('')
+  const loadCustomers = () => db.from('customer_balances').select('id,name,balance,credit_limit').order('name').then(r => setCustomers(r.data ?? []))
+  useEffect(() => { loadCustomers() }, [products])
   const locked = busy || unsure, fresh = () => { key.current = undefined }
   const prices = p => p.product_prices.filter(x => x.tier === tier)
   const lines = cart.map(c => { const p = products.find(x => x.id === c.id), r = p && prices(p).find(x => x.unit === c.unit); return { ...c, p, price: r?.price } }).filter(l => l.p)
@@ -26,11 +29,11 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
     const credit = method === 'credit'
     const { data, error } = await db.rpc('checkout', { p_key: key.current, p_branch: branch, p_tier: tier,
       p_lines: lines.map(l => ({ product_id: l.id, unit: l.unit, qty: +l.qty })), p_method: credit ? null : method,
-      p_amount: credit ? null : method === 'cash' && given ? +given : total, p_reference: method === 'mpesa_manual' ? ref : null })
+      p_amount: credit ? null : method === 'cash' && given ? +given : total, p_reference: method === 'mpesa_manual' ? ref : null, p_customer: customer || null })
     setBusy(false); setUnsure(!!error && !error.code); onLock(!!error && !error.code)
     if (error) return setMsg(error.code ? error.message : 'No reply. Press Complete again; it will not be recorded twice.')
     setMsg(method === 'cash' && +given > total ? `Sale done. Change KSh ${(given - total).toFixed(2)}` : 'Sale done.')
-    setCart([]); setGiven(''); setRef(''); fresh(); onSold(data)
+    setCart([]); setCustomer(''); setGiven(''); setRef(''); fresh(); onSold(data)
   }
   const short = method === 'cash' && given !== '' && +given < total
 
@@ -48,6 +51,8 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
         <select value={l.unit} disabled={locked} onChange={e => edit(i, { unit: e.target.value })}>{prices(l.p).map(x => <option key={x.unit} value={x.unit}>{x.unit} @ {x.price}</option>)}</select>
         <button className="alt" aria-label="Remove" disabled={locked} onClick={() => { setCart(cart.filter((_, j) => j !== i)); fresh() }}>×</button></div>)}
       <h1>KSh {total.toFixed(2)}</h1>
+      <select aria-label="Customer" value={customer} disabled={locked} onFocus={loadCustomers} onChange={e => { setCustomer(e.target.value); fresh() }}>
+        <option value="">Walk-in customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name} (owes {c.balance} of {c.credit_limit})</option>)}</select>
       <select value={method} disabled={locked} onChange={e => { setMethod(e.target.value); fresh() }}><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa (manual)</option><option value="credit">Pay later</option></select>
       {method === 'cash' && <input type="number" min="0" step="0.01" placeholder="Cash given" value={given} disabled={locked} onChange={e => { setGiven(e.target.value); fresh() }} />}
       {method === 'mpesa_manual' && <input placeholder="M-Pesa code" value={ref} disabled={locked} onChange={e => { setRef(e.target.value); fresh() }} />}

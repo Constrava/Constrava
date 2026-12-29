@@ -17,6 +17,9 @@ create function storage.foldername(n text) returns text[] language sql as $$sele
 grant usage on schema storage to authenticated; grant insert on storage.objects to authenticated;
 SQL
 for f in supabase/migrations/*.sql; do $P -f "$f"; done
+x=$($P -c "select has_function_privilege('authenticated','public.post_sale(uuid,uuid,jsonb,public.price_tier)','execute')")
+[ "$x" = f ] && echo "PASS staff cannot bypass checkout" || { echo "FAIL post_sale exposed"; exit 1; }
+$P -c "grant execute on function public.post_sale to authenticated" # only so the lower-level tests below can call it
 U1=00000000-0000-0000-0000-000000000001; U2=00000000-0000-0000-0000-000000000002
 T=10000000-0000-0000-0000-000000000001; B=20000000-0000-0000-0000-000000000001; I=30000000-0000-0000-0000-000000000001
 $P <<SQL
@@ -124,3 +127,12 @@ n=$($P -c 'select count(*) from sales')
 denied "bad M-Pesa code rejects checkout" $U1 "$(co $(uuidgen) "'mpesa_manual',800,'x'")"
 check "failed payment leaves no sale" "$($P -c 'select count(*) from sales')" "$n"
 check "other tenant sees no settings" "$(as $U2 'select count(*) from business_settings')" 0
+CU=$(uuidgen)
+as $U1 "insert into customers(id,tenant_id,name,phone,credit_limit) values('$CU','$T','Test Contractor','0700000001',1000)" >/dev/null
+credit(){ echo "select checkout('$1','$B','$L1','retail',null,null,null,$2)"; }
+denied "no anonymous credit" $U1 "$(credit $(uuidgen) null)"
+CK=$(uuidgen); as $U1 "$(credit $CK "'$CU'")" >/dev/null
+as $U1 "$(credit $CK "'$CU'")" >/dev/null && echo "PASS credit sale retry accepted"
+check "balance owed counted once" "$(as $U1 'select balance::int from customer_balances')" 800
+denied "credit limit enforced" $U1 "$(credit $(uuidgen) "'$CU'")"
+check "other tenant sees no customers" "$(as $U2 'select count(*) from customer_balances')" 0
