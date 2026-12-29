@@ -81,3 +81,14 @@ denied "cannot overpay supplier" $U1 "select pay_supplier('$(uuidgen)','$SP',240
 check "other tenant sees no balances" "$(as $U2 'select count(*) from supplier_balances')" 0
 as $U1 "select pay_supplier('$(uuidgen)','$SP',1000)" >/dev/null
 check "valid payment reduces balance" "$(as $U1 'select balance::int from supplier_balances')" 1400
+LN=$($P -c "select id from sale_lines where sale_id='$S'"); R=$(uuidgen)
+ret(){ echo "select process_return('$1',$LN,$2,'cash','damaged bag',true)"; }
+before=$($P -c "select on_hand::int from stock where branch_id='$B'")
+as $U1 "$(ret $R 1)" >/dev/null; as $U1 "$(ret $R 1)" >/dev/null
+check "return retry restocks once" "$($P -c "select on_hand::int-$before from stock where branch_id='$B'")" 1
+check "refund only what was overpaid" "$($P -c "select refund::int from returns")" 200
+denied "cannot return more than sold" $U1 "$(ret $(uuidgen) 2)"
+denied "return lowers what can still be paid" $U1 "$(pay $(uuidgen) 1)"
+check "cash-up variance" "$(as $U1 "select close_cash('$(uuidgen)','$B',750)::int")" -50
+check "cash not counted twice" "$(as $U1 "select close_cash('$(uuidgen)','$B',0)::int")" 0
+denied "cannot adjust below zero" $U1 "select adjust_stock('$(uuidgen)','$B','$I',-999,'count')"

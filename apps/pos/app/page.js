@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
+import Login from './Login'
+import Counter from './Counter'
 import Team, { Invites } from './Team'
 import Purchasing from './Purchasing'
 
@@ -72,14 +74,11 @@ export default function Page() {
   }
 
   if (user === undefined || (user && !branches)) return <main>Loading… {msg}</main>
+  if (!user) return <Login onSubmit={signIn} msg={msg} />
   return <main>
     <h1>Constrava POS</h1>
     <p role="status">{msg}</p>
-    {!user ? <form onSubmit={signIn}>
-      <input name="email" type="email" placeholder="Email" required />
-      <input name="password" type="password" placeholder="Password" minLength={8} required />
-      <button value="in">Sign in</button><button value="up">Create account</button>
-    </form> : !branches.length ? <><Invites db={db} onJoin={loadBranches} /><form onSubmit={setup}>
+    {!branches.length ? <><Invites db={db} onJoin={loadBranches} /><form onSubmit={setup}>
       <h2>Set up your business</h2>
       <input name="name" placeholder="Business name" required />
       <input name="slug" placeholder="Short web name, e.g. urbanmark" pattern="[a-z0-9\-]{3,40}" required />
@@ -106,7 +105,8 @@ export default function Page() {
         <div className="row"><strong>Total KSh {total.toFixed(2)}</strong>
           <button disabled={busy || !lines.length || lines.some(p => !(cart[p.id] > 0))} onClick={sell}>Complete sale</button></div>
       </section>
-      <Sales db={db} branch={branch} tick={products} />
+      {me && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
+      <Sales db={db} role={me?.role} branch={branch} tick={products} />
       {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Team db={db} me={me} branches={branches} branch={branch} products={products} onChange={() => { loadBranches(); loadProducts() }} />}
       {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Purchasing db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
       {['owner', 'manager'].includes(me?.role) && <form onSubmit={addProduct}><h2>Add product (owner or manager)</h2>

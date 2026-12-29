@@ -1,17 +1,18 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 
-export default function Sales({ db, branch, tick }) {
+export default function Sales({ db, branch, tick, role }) {
   const [sales, setSales] = useState([]), [open, setOpen] = useState(), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false)
   const key = useRef()
   async function load() {
     const { data, error } = await db.from('sales')
-      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,products(name)),payments(id,method,amount,reference)')
+      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,products(name)),payments(id,method,amount,reference),returns(id,line_id,qty,value,refund,method)')
       .eq('branch_id', branch).order('created_at', { ascending: false }).limit(10)
     error ? setMsg(error.message) : setSales(data)
   }
   useEffect(() => { setSales([]); setOpen(); load() }, [branch, tick])
-  const paid = s => s.payments.reduce((a, p) => a + Number(p.amount), 0)
+  const sum = (a, k) => a.reduce((t, x) => t + Number(x[k]), 0)
+  const paid = s => sum(s.payments, 'amount') + sum(s.returns, 'value') - sum(s.returns, 'refund')
   const sale = sales.find(s => s.id === open)
 
   async function pay(e) {
@@ -23,6 +24,16 @@ export default function Sales({ db, branch, tick }) {
     setBusy(false)
     setMsg(error ? error.message : 'Payment recorded.')
     if (!error) { key.current = undefined; el.reset(); load() }
+  }
+
+  const back = useRef()
+  async function giveBack(e) {
+    e.preventDefault()
+    const el = e.target, f = Object.fromEntries(new FormData(el))
+    back.current ??= crypto.randomUUID(); setBusy(true)
+    const { error } = await db.rpc('process_return', { p_key: back.current, p_line: f.line, p_qty: f.qty, p_method: f.method, p_reason: f.reason, p_restock: !!f.restock })
+    setBusy(false); setMsg(error ? error.message : 'Return recorded. Check the receipt for any refund due.')
+    if (!error) { back.current = undefined; el.reset(); load() }
   }
 
   return <>
@@ -37,6 +48,14 @@ export default function Sales({ db, branch, tick }) {
       <div className="row"><strong>Total</strong><strong>KSh {sale.total}</strong></div>
       {sale.payments.map(p => <div className="row" key={p.id}><span>{p.method === 'cash' ? 'Cash' : 'M-Pesa (entered by staff) ' + p.reference}</span><span>{p.amount}</span></div>)}
       <div className="row"><span>Balance</span><span>KSh {(sale.total - paid(sale)).toFixed(2)}</span></div>
+      {sale.returns.map(r => <div className="row" key={r.id}><span>Returned {r.qty} · refunded {r.refund} {r.method === 'cash' ? 'cash' : 'M-Pesa'}</span><span>−{r.value}</span></div>)}
+      {['owner', 'manager'].includes(role) && <form onSubmit={giveBack} onChange={() => { back.current = undefined }}>
+        <select name="line">{sale.sale_lines.map(l => <option key={l.id} value={l.id}>{l.products.name}</option>)}</select>
+        <input name="qty" type="number" min="0.0001" step="any" placeholder="Qty returned" required />
+        <input name="reason" minLength={3} placeholder="Reason" required />
+        <select name="method"><option value="cash">Refund in cash</option><option value="mpesa_manual">Refund by M-Pesa</option></select>
+        <label><input name="restock" type="checkbox" /> Back into stock</label><button disabled={busy}>Record return</button>
+      </form>}
       {sale.total - paid(sale) > 0 && <form onSubmit={pay} onChange={() => { key.current = undefined }}>
         <select name="method"><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa (manual)</option></select>
         <input name="amount" type="number" min="0.01" step="0.01" max={(sale.total - paid(sale)).toFixed(2)} placeholder="Amount" required />
