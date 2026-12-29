@@ -8,7 +8,7 @@ $P <<'SQL'
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
 grant usage on schema public to anon, authenticated;
-create schema auth; create table auth.users(id uuid primary key);
+create schema auth; create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
 grant usage on schema auth to authenticated;
 SQL
@@ -16,7 +16,7 @@ for f in supabase/migrations/*.sql; do $P -f "$f"; done
 U1=00000000-0000-0000-0000-000000000001; U2=00000000-0000-0000-0000-000000000002
 T=10000000-0000-0000-0000-000000000001; B=20000000-0000-0000-0000-000000000001; I=30000000-0000-0000-0000-000000000001
 $P <<SQL
-insert into auth.users values('$U1'),('$U2');
+insert into auth.users(id) values('$U1'),('$U2');
 insert into tenants values('$T','Urbanmark','urbanmark'),(gen_random_uuid(),'Other','other');
 insert into branches values('$B','$T','Main');
 insert into memberships values('$T','$U1','owner',null);
@@ -44,7 +44,7 @@ check "no oversell" "$(as $U1 'select on_hand::int from stock')" 2
 $P -c "update tenants set status='suspended' where id='$T'"
 check "suspended tenant locked out" "$(as $U1 'select count(*) from products')" 0
 U3=00000000-0000-0000-0000-000000000003
-$P -c "insert into auth.users values('$U3')"
+$P -c "insert into auth.users(id) values('$U3')"
 as $U3 "select create_business('New Shop','new-shop','Main')" >/dev/null
 check "new owner sees only own business" "$(as $U3 'select count(*) from tenants')" 1
 denied "cannot create a second business" $U3 "select create_business('Two','two-shop','Main')"
@@ -55,3 +55,16 @@ K=$(uuidgen); as $U1 "$(pay $K 1000)" >/dev/null; as $U1 "$(pay $K 1000)" >/dev/
 check "payment retry counted once" "$($P -c 'select sum(amount)::int from payments')" 1000
 denied "cannot overpay" $U1 "$(pay $(uuidgen) 601)"
 denied "other tenant cannot record payment" $U2 "$(pay $(uuidgen) 1)"
+U4=00000000-0000-0000-0000-000000000004; B2=20000000-0000-0000-0000-000000000002
+$P -c "insert into auth.users values('$U4','staff@test.invalid',null)"
+as $U1 "insert into branches values('$B2','$T','Second')" >/dev/null
+as $U1 "insert into invites(tenant_id,email,role,branch_id) values('$T','staff@test.invalid','cashier','$B2')" >/dev/null
+check "unconfirmed email sees no invite" "$(as $U4 'select count(*) from my_invites()')" 0
+$P -c "update auth.users set email_confirmed_at=now() where id='$U4'"
+as $U4 "select accept_invite(id) from my_invites()" >/dev/null
+denied "cashier cannot sell at another branch" $U4 "$(sell $(uuidgen) 1)"
+denied "cashier cannot transfer" $U4 "select transfer_stock('$(uuidgen)','$B','$B2','$I',1)"
+K=$(uuidgen); for n in 1 2; do as $U1 "select transfer_stock('$K','$B','$B2','$I',1)" >/dev/null; done
+check "transfer retry moves once" "$($P -c "select on_hand::int from stock where branch_id='$B2'")" 1
+as $U1 "select remove_staff('$T','$U4')" >/dev/null
+check "removed staff lose access" "$(as $U4 'select count(*) from products')" 0

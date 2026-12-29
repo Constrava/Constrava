@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
+import Team, { Invites } from './Team'
 
 // The publishable key is designed to be public; row-level security protects the data.
 const db = createClient(
@@ -12,7 +13,7 @@ const form = e => { e.preventDefault(); return Object.fromEntries(new FormData(e
 export default function Page() {
   const [user, setUser] = useState(), [branches, setBranches] = useState(), [branch, setBranch] = useState('')
   const [products, setProducts] = useState([]), [cart, setCart] = useState({}), [msg, setMsg] = useState('')
-  const [key, setKey] = useState(), [busy, setBusy] = useState(false), [unsure, setUnsure] = useState(false)
+  const [key, setKey] = useState(), [busy, setBusy] = useState(false), [unsure, setUnsure] = useState(false), [me, setMe] = useState()
 
   useEffect(() => {
     const { data } = db.auth.onAuthStateChange((_, s) => setUser(s?.user ?? null))
@@ -21,7 +22,10 @@ export default function Page() {
   async function loadBranches() {
     const { data, error } = await db.from('branches').select('id,name,tenant_id').order('name')
     if (error) return setMsg(error.message)
-    setBranches(data); setBranch(data[0]?.id ?? '')
+    const m = await db.from('memberships').select('tenant_id,role,branch_id').eq('user_id', user.id).maybeSingle()
+    if (m.error) return setMsg(m.error.message)
+    const mine = data.filter(b => !m.data?.branch_id || b.id === m.data.branch_id)
+    setMe(m.data); setBranches(mine); setBranch(b => mine.some(x => x.id === b) ? b : mine[0]?.id ?? '')
   }
   async function loadProducts() {
     const { data, error } = await db.from('products')
@@ -74,13 +78,13 @@ export default function Page() {
       <input name="email" type="email" placeholder="Email" required />
       <input name="password" type="password" placeholder="Password" minLength={8} required />
       <button value="in">Sign in</button><button value="up">Create account</button>
-    </form> : !branches.length ? <form onSubmit={setup}>
+    </form> : !branches.length ? <><Invites db={db} onJoin={loadBranches} /><form onSubmit={setup}>
       <h2>Set up your business</h2>
       <input name="name" placeholder="Business name" required />
       <input name="slug" placeholder="Short web name, e.g. urbanmark" pattern="[a-z0-9\-]{3,40}" required />
       <input name="branch" placeholder="First branch" required />
       <button>Create</button>
-    </form> : <>
+    </form></> : <>
       <section>
         <select value={branch} disabled={unsure} onChange={e => { setBranch(e.target.value); setCart({}); setKey(undefined) }}>
           {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -102,13 +106,14 @@ export default function Page() {
           <button disabled={busy || !lines.length || lines.some(p => !(cart[p.id] > 0))} onClick={sell}>Complete sale</button></div>
       </section>
       <Sales db={db} branch={branch} tick={products} />
-      <form onSubmit={addProduct}><h2>Add product (owner or manager)</h2>
+      {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Team db={db} me={me} branches={branches} branch={branch} products={products} onChange={() => { loadBranches(); loadProducts() }} />}
+      {['owner', 'manager'].includes(me?.role) && <form onSubmit={addProduct}><h2>Add product (owner or manager)</h2>
         <input name="sku" placeholder="SKU" required /><input name="name" placeholder="Name" required />
         <input name="unit" placeholder="Unit, e.g. bag" required />
         <input name="price" type="number" min="0" step="0.01" placeholder="Price KSh" required />
         <input name="qty" type="number" min="0" step="any" placeholder="Opening stock" />
         <button>Save</button>
-      </form>
+      </form>}
     </>}
   </main>
 }
