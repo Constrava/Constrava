@@ -1,16 +1,19 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 
-export default function Sales({ db, branch, tick, role }) {
+export default function Sales({ db, branch, tick, role, openId }) {
   const [sales, setSales] = useState([]), [open, setOpen] = useState(), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false)
   const key = useRef()
   async function load() {
     const { data, error } = await db.from('sales')
-      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,products(name)),payments(id,method,amount,reference),returns(id,line_id,qty,value,refund,method)')
+      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,vat_amount,products(name)),payments(id,method,amount,reference),returns(id,line_id,qty,value,refund,method)')
       .eq('branch_id', branch).order('created_at', { ascending: false }).limit(10)
     error ? setMsg(error.message) : setSales(data)
   }
   useEffect(() => { setSales([]); setOpen(); load() }, [branch, tick])
+  const [biz, setBiz] = useState()
+  useEffect(() => { db.from('business_settings').select('*').maybeSingle().then(r => setBiz(r.data)) }, [])
+  useEffect(() => { if (openId) setOpen(openId) }, [openId, tick])
   const sum = (a, k) => a.reduce((t, x) => t + Number(x[k]), 0)
   const paid = s => sum(s.payments, 'amount') + sum(s.returns, 'value') - sum(s.returns, 'refund')
   const sale = sales.find(s => s.id === open)
@@ -44,8 +47,11 @@ export default function Sales({ db, branch, tick, role }) {
       </div>)}
     </section>
     {sale && <section className="receipt"><h2>Receipt {sale.id.slice(0, 8).toUpperCase()}</h2>
+      {biz && <div className="row"><span>{[biz.legal_name, biz.address, biz.phone, biz.tax_pin && 'PIN ' + biz.tax_pin].filter(Boolean).join(' · ')}</span></div>}
       {sale.sale_lines.map(l => <div className="row" key={l.id}><span>{l.qty} {l.unit} {l.products.name}</span><span>{l.line_total}</span></div>)}
       <div className="row"><strong>Total</strong><strong>KSh {sale.total}</strong></div>
+      {sum(sale.sale_lines, 'vat_amount') > 0 && <div className="row"><span>Includes VAT</span><span>{sum(sale.sale_lines, 'vat_amount').toFixed(2)}</span></div>}
+      {biz?.footer && <div className="row"><span>{biz.footer}</span></div>}
       {sale.payments.map(p => <div className="row" key={p.id}><span>{p.method === 'cash' ? 'Cash' : 'M-Pesa (entered by staff) ' + p.reference}</span><span>{p.amount}</span></div>)}
       <div className="row"><span>Balance</span><span>KSh {(sale.total - paid(sale)).toFixed(2)}</span></div>
       {sale.returns.map(r => <div className="row" key={r.id}><span>Returned {r.qty} · refunded {r.refund} {r.method === 'cash' ? 'cash' : 'M-Pesa'}</span><span>−{r.value}</span></div>)}

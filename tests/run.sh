@@ -113,3 +113,14 @@ up(){ echo "insert into storage.objects values('products','$T/x.jpg')"; }
 denied "other tenant cannot upload my photos" $U2 "$(up)"
 as $U1 "$(up)" >/dev/null && echo "PASS owner can upload a photo"
 denied "photo path must be own folder" $U1 "update products set image_path='other/x.jpg' where id='$I'"
+as $U1 "insert into business_settings(tenant_id,vat_enabled) values('$T',true)" >/dev/null
+as $U1 "select receive_stock('$B','$I',10)" >/dev/null
+L1="[{\"product_id\":\"$I\",\"unit\":\"bag\",\"qty\":1}]"; C=$(uuidgen)
+co(){ echo "select checkout('$1','$B','$L1','retail',$2)"; }
+S1=$(as $U1 "$(co $C "'cash',1000")"); as $U1 "$(co $C "'cash',1000")" >/dev/null
+check "checkout retry pays once, capped at total" "$($P -c "select sum(amount)::int from payments where sale_id='$S1'")" 800
+check "VAT taken from inclusive price" "$($P -c "select vat_amount from sale_lines where sale_id='$S1'")" 110.34
+n=$($P -c 'select count(*) from sales')
+denied "bad M-Pesa code rejects checkout" $U1 "$(co $(uuidgen) "'mpesa_manual',800,'x'")"
+check "failed payment leaves no sale" "$($P -c 'select count(*) from sales')" "$n"
+check "other tenant sees no settings" "$(as $U2 'select count(*) from business_settings')" 0
