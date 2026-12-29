@@ -68,3 +68,16 @@ K=$(uuidgen); for n in 1 2; do as $U1 "select transfer_stock('$K','$B','$B2','$I
 check "transfer retry moves once" "$($P -c "select on_hand::int from stock where branch_id='$B2'")" 1
 as $U1 "select remove_staff('$T','$U4')" >/dev/null
 check "removed staff lose access" "$(as $U4 'select count(*) from products')" 0
+SP=$(uuidgen); PO=$(uuidgen); G=$(uuidgen)
+as $U1 "insert into suppliers(id,tenant_id,name) values('$SP','$T','Test supplier')" >/dev/null
+as $U1 "select create_order('$PO','$B','$SP','[{\"product_id\":\"$I\",\"qty\":10,\"unit_cost\":600}]')" >/dev/null
+L=$($P -c "select id from po_lines where po_id='$PO'")
+rec(){ echo "select receive_goods('$1','$PO','[{\"line_id\":$L,\"qty\":$2}]')"; }
+as $U1 "$(rec $G 4)" >/dev/null; as $U1 "$(rec $G 4)" >/dev/null
+check "goods receipt retry counted once" "$($P -c "select received::int from po_lines where id=$L")" 4
+denied "cannot receive more than ordered" $U1 "$(rec $(uuidgen) 7)"
+check "owed only for goods received" "$(as $U1 'select balance::int from supplier_balances')" 2400
+denied "cannot overpay supplier" $U1 "select pay_supplier('$(uuidgen)','$SP',2401)"
+check "other tenant sees no balances" "$(as $U2 'select count(*) from supplier_balances')" 0
+as $U1 "select pay_supplier('$(uuidgen)','$SP',1000)" >/dev/null
+check "valid payment reduces balance" "$(as $U1 'select balance::int from supplier_balances')" 1400

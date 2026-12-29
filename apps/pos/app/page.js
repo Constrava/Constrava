@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Team, { Invites } from './Team'
+import Purchasing from './Purchasing'
 
 // The publishable key is designed to be public; row-level security protects the data.
 const db = createClient(
@@ -107,6 +108,7 @@ export default function Page() {
       </section>
       <Sales db={db} branch={branch} tick={products} />
       {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Team db={db} me={me} branches={branches} branch={branch} products={products} onChange={() => { loadBranches(); loadProducts() }} />}
+      {['owner', 'manager', 'storekeeper'].includes(me?.role) && <Purchasing db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
       {['owner', 'manager'].includes(me?.role) && <form onSubmit={addProduct}><h2>Add product (owner or manager)</h2>
         <input name="sku" placeholder="SKU" required /><input name="name" placeholder="Name" required />
         <input name="unit" placeholder="Unit, e.g. bag" required />
