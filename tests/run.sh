@@ -201,3 +201,15 @@ check "deposit posts to bank" "$(as $U1 "select count(*) from general_ledger('$T
 denied "cannot close recent days" $U1 "select close_period('$T',current_date)"
 as $U1 "select close_period('$T',current_date-30)" >/dev/null
 denied "closed period rejects entries" $U1 "select post_journal('$(uuidgen)','$T',null,current_date-40,'Late entry','6010','1000',5)"
+due=$(as $U1 "select balance::int from customer_balances where id='$CU'")
+WS=$($P -c "select id from sales s where customer_id='$CU' and total>(select coalesce(sum(amount),0) from payments where sale_id=s.id) limit 1")
+denied "other tenant cannot write off" $U2 "select write_off('$(uuidgen)','$WS',10)"
+as $U1 "select write_off('$(uuidgen)','$WS',10)" >/dev/null
+check "write-off lowers customer debt" "$(as $U1 "select balance::int from customer_balances where id='$CU'")" $((due-10))
+check "write-off posts to bad debts" "$(as $U1 "select balance::int from $bk where code='6100'")" 10
+check "books still balance" "$(as $U1 "select sum(balance)=0 from $bk")" t
+owed=$(as $U1 "select balance from supplier_balances where id='$SP'")
+check "statement matches supplier balance" "$(as $U1 "select sum(amount)=$owed from supplier_statement('$SP')")" t
+check "ageing matches supplier balance" "$(as $U1 "select coalesce(sum(d30+d60+d90+older),0)=greatest($owed,0) from payables_ageing('$T')")" t
+bank=$(as $U1 "select balance from $bk where code='1020'")
+check "reconciliation shows difference" "$(as $U1 "select reconcile('$(uuidgen)','$T','1020',current_date+1,$bank+50)::int")" 50

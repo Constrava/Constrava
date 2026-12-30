@@ -41,7 +41,8 @@ export default function Customers({ db, me, branch }) {
         if (ok) delete keys.current[s.id] }}>
         <span>{new Date(s.created_at).toLocaleDateString('en-KE')} · {s.id.slice(0, 8).toUpperCase()} · KSh {s.total} · due {due(s).toFixed(2)}</span>
         {due(s) > 0 && <span><input name="amount" type="number" min="0.01" step="0.01" max={due(s).toFixed(2)} placeholder="Amount" required />
-          <select name="method"><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa</option></select><input name="reference" placeholder="M-Pesa code" /><button>Pay</button></span>}
+          <select name="method"><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa</option></select><input name="reference" placeholder="M-Pesa code" /><button>Pay</button>{me.role === 'owner' && <button type="button" className="alt" onClick={e => { if (!confirm('Write off ' + due(s).toFixed(2) + ' as bad debt?')) return
+            run({ target: e.target.form }, db.rpc('write_off', { p_key: crypto.randomUUID(), p_sale: s.id, p_amount: due(s).toFixed(2) }), 'Debt written off.') }}>Write off</button>}</span>}
       </form>)}
       <div className="row"><strong>Total owed</strong><strong>KSh {who.balance}</strong></div>
       {boss && <form onSubmit={e => { const f = values(e); run(e, db.from('customers').update({ credit_limit: f.limit }).eq('id', who.id), 'Limit updated.') }}>

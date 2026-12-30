@@ -10,6 +10,15 @@ export default function Accounts({ db, me, branches }) {
   const t = me.tenant_id, owner = me.role === 'owner', key = useRef()
   const [from, setFrom] = useState(today().slice(0, 8) + '01'), [to, setTo] = useState(today()), [branch, setBranch] = useState('')
   const [rows, setRows] = useState([]), [accounts, setAccounts] = useState([]), [ledger, setLedger] = useState(), [ageing, setAgeing] = useState([]), [pending, setPending] = useState([]), [msg, setMsg] = useState('')
+  const [payables, setPayables] = useState([]), [suppliers, setSuppliers] = useState([]), [statement, setStatement] = useState(), rec = useRef()
+  useEffect(() => { if (!owner) return
+    db.rpc('payables_ageing', { p_tenant: t }).then(x => setPayables(x.data ?? []))
+    db.from('suppliers').select('id,name').order('name').then(x => setSuppliers(x.data ?? [])) }, [])
+  async function show(id) {
+    if (!id) return setStatement()
+    const [s, i] = await Promise.all([db.rpc('supplier_statement', { p_supplier: id }), db.from('supplier_invoices').select('number,day,due,amount').eq('supplier_id', id).order('day')])
+    s.error || i.error ? setMsg((s.error || i.error).message) : setStatement({ entries: s.data, invoices: i.data })
+  }
   const range = { p_tenant: t, p_from: from, p_to: to, p_branch: branch || null }
   async function load() {
     setLedger()
@@ -57,6 +66,16 @@ export default function Accounts({ db, me, branches }) {
       {ledger && <section><h2>{ledger.r.name}</h2>{ledger.data.map((g, i) => <div className="row" key={i}><span>{g.day} {g.memo}</span><span>{g.amount}</span></div>)}
         <button onClick={() => csv(`ledger-${ledger.r.code}.csv`, ledger.data)}>Export CSV</button></section>}
       <section><h2>Customer debt ageing (today, all branches)</h2>{ageing.map(a => <div className="row" key={a.customer}><span>{a.customer}</span><span>0–30: {a.d30} · 31–60: {a.d60} · 61–90: {a.d90} · 90+: {a.older}</span></div>)}</section>
+      <section><h2>Supplier debt ageing (today)</h2>{payables.map(a => <div className="row" key={a.supplier}><span>{a.supplier}</span><span>0–30: {a.d30} · 31–60: {a.d60} · 61–90: {a.d90} · 90+: {a.older}</span></div>)}</section>
+      <section><h2>Supplier statement</h2><select defaultValue="" onChange={e => show(e.target.value)}><option value="">Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        {statement?.entries.map((x, i) => <div className="row" key={i}><span>{x.day} {x.what}</span><span>{x.amount}</span></div>)}
+        {statement?.invoices.map(x => <div className="row" key={x.number}><span>Invoice {x.number}, {x.day}, due {x.due}</span><span>{x.amount}</span></div>)}
+        {statement && <button onClick={() => csv('supplier-statement.csv', statement.entries)}>Export CSV</button>}</section>
+      <form onChange={() => { rec.current = undefined }} onSubmit={e => { const f = values(e); rec.current ??= crypto.randomUUID()
+        run(db.rpc('reconcile', { p_key: rec.current, p_tenant: t, p_account: f.account, p_day: f.day, p_statement: f.statement }), d => d == 0 ? 'Reconciled: the books agree.' : `Difference of KSh ${d} (statement minus books). Check the ledger.`) }}>
+        <h2>Reconcile with a statement</h2><select name="account"><option value="1020">Bank</option><option value="1010">M-Pesa</option><option value="1000">Cash</option></select>
+        <input name="day" type="date" defaultValue={today()} required /><input name="statement" type="number" step="0.01" placeholder="Closing balance on statement" required /><button>Compare</button>
+      </form>
       <form onSubmit={e => { const f = values(e); run(db.rpc('close_period', { p_tenant: t, p_to: f.to }), () => 'Period closed.') }}><h2>Close books up to</h2><input name="to" type="date" required /><button>Close period</button></form>
     </>}
   </>

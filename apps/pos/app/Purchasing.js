@@ -46,6 +46,11 @@ export default function Purchasing({ db, me, branch, products, onChange }) {
         <select name="supplier" required>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select><button disabled={busy || !suppliers.length}>Save order</button>
       </form>}
     </>}
+    {buyer && <form onSubmit={e => { const f = values(e); run('i', db.from('supplier_invoices').insert({ tenant_id: me.tenant_id, ...f }), 'Invoice recorded.', e.target) }}>
+      <h2>Supplier invoice</h2><select name="supplier_id">{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <input name="number" placeholder="Invoice number" required /><label>Dated <input name="day" type="date" required /></label><label>Due <input name="due" type="date" required /></label>
+      <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount KSh" required /><button disabled={busy || !suppliers.length}>Save</button>
+    </form>}
     <section><h2>Goods received</h2>
       {orders.filter(o => !o.cancelled_at).flatMap(o => o.po_lines.filter(l => Number(l.received) < Number(l.qty)).map(l =>
         <form className="row" key={l.id} onChange={reset(l.id)} onSubmit={e => { const f = values(e)
@@ -66,9 +71,9 @@ export default function Purchasing({ db, me, branch, products, onChange }) {
     </section>}
     {owner && <section><h2>Owed to suppliers</h2>
       {owed.map(s => <form className="row" key={s.id} onChange={reset(s.id)} onSubmit={e => { const f = values(e)
-        run(s.id, db.rpc('pay_supplier', { p_key: key(s.id), p_supplier: s.id, p_amount: f.amount }), 'Payment recorded.', e.target) }}>
+        run(s.id, db.rpc('pay_supplier', { p_key: key(s.id), p_supplier: s.id, p_amount: f.amount, p_from: f.from }), 'Payment recorded.', e.target) }}>
         <span>{s.name}: KSh {s.balance}</span>
-        {s.balance > 0 && <><input name="amount" type="number" min="0.01" step="0.01" max={s.balance} placeholder="Paid" required /><button disabled={busy}>Record payment</button></>}
+        {s.balance > 0 && <><input name="amount" type="number" min="0.01" step="0.01" max={s.balance} placeholder="Paid" required /><select name="from"><option value="1020">from bank</option><option value="1010">from M-Pesa</option><option value="1000">from cash</option></select><button disabled={busy}>Record payment</button></>}
       </form>)}
     </section>}
   </>
