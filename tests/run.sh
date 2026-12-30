@@ -150,3 +150,22 @@ as $U1 "select save_quote('$(uuidgen)','$B','Site A','$L1','retail')" >/dev/null
 check "quotation priced by server" "$($P -c 'select total::int from quotes')" 800
 check "report totals expenses" "$(as $U1 "select (daily_report('$B',(now() at time zone 'Africa/Nairobi')::date)->>'expenses')::numeric::int")" 200
 denied "other tenant cannot read report" $U2 "select daily_report('$B',current_date)"
+P2=$(uuidgen); PO2=$(uuidgen)
+as $U1 "insert into products(id,tenant_id,sku,name,base_unit) values('$P2','$T','NAIL','Nails','kg')" >/dev/null
+as $U1 "insert into product_prices values('$T','$P2','kg',1,'retail',200)" >/dev/null
+as $U1 "select create_order('$PO2','$B','$SP','[{\"product_id\":\"$P2\",\"qty\":20,\"unit_cost\":100}]')" >/dev/null
+L2=$($P -c "select id from po_lines where po_id='$PO2'")
+g(){ as $U1 "select receive_goods('$(uuidgen)','$PO2','[{\"line_id\":$L2,\"qty\":$1}]')"; }
+g 10 >/dev/null
+$P -c "update po_lines set unit_cost=130 where id=$L2"; g 5 >/dev/null
+check "weighted average cost" "$($P -c "select cost::int from product_costs where product_id='$P2'")" 110
+as $U1 "select checkout('$(uuidgen)','$B','[{\"product_id\":\"$P2\",\"unit\":\"kg\",\"qty\":2}]','retail','cash',400)" >/dev/null
+check "sale records its cost" "$($P -c "select cost::int from line_costs order by line_id desc limit 1")" 220
+owed=$(as $U1 "select balance::int from supplier_balances")
+ret2="select return_to_supplier('$(uuidgen)',$L2,3,'bent nails')"; as $U1 "$ret2" >/dev/null; as $U1 "$ret2" >/dev/null
+check "supplier return counted once" "$(as $U1 "select balance::int from supplier_balances")" $((owed-390))
+as $U1 "select cancel_order('$PO2')" >/dev/null
+denied "cancelled order cannot be received" $U1 "select receive_goods('$(uuidgen)','$PO2','[{\"line_id\":$L2,\"qty\":1}]')"
+check "audit log records changes" "$($P -c "select count(*)>0 from audit_log where area='products' and actor='$U1'")" t
+denied "audit log cannot be edited" $U1 "delete from audit_log"
+check "other tenant sees no costs" "$(as $U2 'select count(*) from product_costs')" 0

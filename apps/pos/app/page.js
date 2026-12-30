@@ -91,7 +91,7 @@ export default function Page() {
         {me.role !== 'storekeeper' && <div hidden={tab !== 'Till'}><Till key={branch} db={db} me={me} branch={branch} products={products} onLock={setLocked}
           onSold={id => { setSold(id); setTab('Sales'); loadProducts() }} /></div>}
         {tab === 'Customers' && <Customers db={db} me={me} branch={branch} />}
-        {tab === 'Reports' && <Reports db={db} branch={branch} products={products} />}
+        {tab === 'Reports' && <Reports db={db} me={me} branch={branch} products={products} />}
         {tab === 'Sales' && <Sales db={db} role={me.role} branch={branch} tick={products} openId={sold} />}
         {tab === 'Cash & stock' && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
         {tab === 'Products' && <>
