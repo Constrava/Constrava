@@ -213,3 +213,17 @@ check "statement matches supplier balance" "$(as $U1 "select sum(amount)=$owed f
 check "ageing matches supplier balance" "$(as $U1 "select coalesce(sum(d30+d60+d90+older),0)=greatest($owed,0) from payables_ageing('$T')")" t
 bank=$(as $U1 "select balance from $bk where code='1020'")
 check "reconciliation shows difference" "$(as $U1 "select reconcile('$(uuidgen)','$T','1020',current_date+1,$bank+50)::int")" 50
+E=$(uuidgen)
+as $U1 "insert into employees(id,tenant_id,name,basic) values('$E','$T','Test Worker',100000)" >/dev/null
+RUN=$(as $U1 "select run_payroll('$T','2026-11-15')")
+check "PAYE on 100,000" "$($P -c "select paye from payslips")" 19308.35
+check "net pay on 100,000" "$($P -c "select net from payslips")" 70441.65
+denied "other tenant cannot run payroll" $U2 "select run_payroll('$T','2026-11-01')"
+check "staff cannot see payslips" "$(as $D 'select count(*) from payslips')" 0
+as $U1 "select give_advance('$(uuidgen)','$E',5000,'1000')" >/dev/null
+denied "stale draft cannot be approved" $U1 "select approve_payroll('$RUN')"
+as $U1 "select run_payroll('$T','2026-11-01')" >/dev/null; as $U1 "select approve_payroll('$RUN')" >/dev/null; as $U1 "select approve_payroll('$RUN')" >/dev/null
+as $U1 "select pay_payroll('$RUN','1020')" >/dev/null
+check "advance cleared" "$(as $U1 "select coalesce(sum(balance),0)::int from $bk where code='1150'")" 0
+check "payable equals statutory and employer amounts" "$(as $U1 "select -balance from $bk where code='2200'")" "$($P -c 'select nssf+shif+housing+paye+other+employer from payslips')"
+check "books balance after payroll" "$(as $U1 "select sum(balance)=0 from $bk")" t
