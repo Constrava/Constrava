@@ -169,3 +169,18 @@ denied "cancelled order cannot be received" $U1 "select receive_goods('$(uuidgen
 check "audit log records changes" "$($P -c "select count(*)>0 from audit_log where area='products' and actor='$U1'")" t
 denied "audit log cannot be edited" $U1 "delete from audit_log"
 check "other tenant sees no costs" "$(as $U2 'select count(*) from product_costs')" 0
+D=00000000-0000-0000-0000-000000000009; DL=$(uuidgen)
+$P -c "insert into auth.users(id) values('$D'); insert into memberships(tenant_id,user_id,role,branch_id) values('$T','$D','driver','$B')"
+check "driver sees no sales" "$(as $D 'select count(*) from sales')" 0
+check "driver sees no stock" "$(as $D 'select count(*) from stock')" 0
+as $U1 "select schedule_delivery('$DL','$S1','Site A, Karatina','0700000001',current_date,null)" >/dev/null
+check "driver sees no unassigned delivery" "$(as $D 'select count(*) from deliveries')" 0
+denied "driver cannot update unassigned" $D "select update_delivery('$DL','dispatched')"
+as $U1 "select schedule_delivery('$(uuidgen)','$S1','Site A, Karatina','0700000001',current_date,'$D')" >/dev/null
+check "driver sees assigned delivery" "$(as $D 'select count(*) from deliveries')" 1
+denied "cannot skip dispatch" $D "select update_delivery('$DL','delivered','Jane')"
+as $D "select update_delivery('$DL','dispatched')" >/dev/null
+denied "proof of delivery needs a name" $D "select update_delivery('$DL','delivered')"
+as $D "select update_delivery('$DL','delivered','Jane')" >/dev/null
+check "delivery completed" "$($P -c 'select status from deliveries')" delivered
+denied "cannot reschedule a delivered sale" $U1 "select schedule_delivery('$(uuidgen)','$S1','Elsewhere','0700000001',current_date,null)"

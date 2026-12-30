@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Till from './Till'
+import Deliveries from './Deliveries'
 import Reports from './Reports'
 import Customers from './Customers'
 import { Settings, Units } from './Setup'
@@ -64,9 +65,9 @@ export default function Page() {
     setMsg(r.error ? 'Product saved, but: ' + r.error.message : 'Product added.'); el.reset(); loadProducts()
   }
   const boss = ['owner', 'manager'].includes(me?.role), keeper = boss || me?.role === 'storekeeper'
-  const tabs = [me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Reports', boss && 'Products', keeper && 'Buying',
+  const tabs = me?.role === 'driver' ? ['Deliveries'] : [me?.role !== 'storekeeper' && 'Deliveries', me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Reports', boss && 'Products', keeper && 'Buying',
     me?.role !== 'storekeeper' && 'Online', keeper && 'Team', me?.role === 'owner' && 'Settings'].filter(Boolean)
-  useEffect(() => { if (me) setTab(me.role === 'storekeeper' ? 'Buying' : 'Till') }, [me?.role])
+  useEffect(() => { if (me) setTab(me.role === 'driver' ? 'Deliveries' : me.role === 'storekeeper' ? 'Buying' : 'Till') }, [me?.role])
 
   if (user === undefined || (user && !branches)) return <main>Loading… {msg}</main>
   if (!user) return <Login onSubmit={signIn} msg={msg} />
@@ -88,10 +89,11 @@ export default function Page() {
         <button className="alt" disabled={locked} onClick={() => db.auth.signOut()}>Sign out</button>
       </section>
       {me && <>
-        {me.role !== 'storekeeper' && <div hidden={tab !== 'Till'}><Till key={branch} db={db} me={me} branch={branch} products={products} onLock={setLocked}
+        {!['storekeeper', 'driver'].includes(me.role) && <div hidden={tab !== 'Till'}><Till key={branch} db={db} me={me} branch={branch} products={products} onLock={setLocked}
           onSold={id => { setSold(id); setTab('Sales'); loadProducts() }} /></div>}
         {tab === 'Customers' && <Customers db={db} me={me} branch={branch} />}
         {tab === 'Reports' && <Reports db={db} me={me} branch={branch} products={products} />}
+        {tab === 'Deliveries' && <Deliveries db={db} me={me} branch={branch} />}
         {tab === 'Sales' && <Sales db={db} role={me.role} branch={branch} tick={products} openId={sold} />}
         {tab === 'Cash & stock' && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
         {tab === 'Products' && <>

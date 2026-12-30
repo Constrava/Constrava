@@ -39,7 +39,7 @@ export default function Team({ db, me, branches, branch, products, onChange }) {
       </form>
       <form onSubmit={e => { const f = values(e); run(e, db.from('invites').insert({ tenant_id, ...f, email: f.email.toLowerCase() }), 'Invite saved. Ask them to create an account with that email.') }}>
         <h2>Staff</h2><input name="email" type="email" placeholder="Email" required />
-        <select name="role"><option>cashier</option><option>storekeeper</option><option>manager</option></select>
+        <select name="role"><option>cashier</option><option>storekeeper</option><option>manager</option><option>driver</option></select>
         <select name="branch_id">{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
         <button>Invite</button>
         {invites.map(i => <div className="row" key={i.id}><span>{i.email} · {i.role} · invited</span>
