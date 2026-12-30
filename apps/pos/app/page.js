@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Till from './Till'
+import Accounts from './Accounts'
 import Offline, { recall, remember } from './offline'
 import Deliveries from './Deliveries'
 import Reports from './Reports'
@@ -71,7 +72,7 @@ export default function Page() {
     setMsg(r.error ? 'Product saved, but: ' + r.error.message : 'Product added.'); el.reset(); loadProducts()
   }
   const boss = ['owner', 'manager'].includes(me?.role), keeper = boss || me?.role === 'storekeeper'
-  const tabs = me?.role === 'driver' ? ['Deliveries'] : [me?.role !== 'storekeeper' && 'Deliveries', me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Reports', boss && 'Products', keeper && 'Buying',
+  const tabs = me?.role === 'driver' ? ['Deliveries'] : [me?.role !== 'storekeeper' && 'Deliveries', me?.role !== 'storekeeper' && 'Till', me?.role !== 'storekeeper' && 'Sales', me?.role !== 'storekeeper' && 'Customers', 'Cash & stock', boss && 'Reports', boss && 'Accounts', boss && 'Products', keeper && 'Buying',
     me?.role !== 'storekeeper' && 'Online', keeper && 'Team', me?.role === 'owner' && 'Settings'].filter(Boolean)
   useEffect(() => { if (me) setTab(me.role === 'driver' ? 'Deliveries' : me.role === 'storekeeper' ? 'Buying' : 'Till') }, [me?.role])
 
@@ -101,6 +102,7 @@ export default function Page() {
         {tab === 'Customers' && <Customers db={db} me={me} branch={branch} />}
         {tab === 'Reports' && <Reports db={db} me={me} branch={branch} products={products} />}
         {tab === 'Deliveries' && <Deliveries db={db} me={me} branch={branch} />}
+        {tab === 'Accounts' && <Accounts db={db} me={me} branches={branches} />}
         {tab === 'Sales' && <Sales db={db} role={me.role} branch={branch} tick={products} openId={sold} />}
         {tab === 'Cash & stock' && <Counter db={db} me={me} branch={branch} products={products} onChange={loadProducts} />}
         {tab === 'Products' && <>

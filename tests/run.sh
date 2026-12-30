@@ -192,3 +192,12 @@ check "offline stock stops at zero" "$($P -c "select on_hand::int from stock whe
 check "shortage and price difference flagged" "$($P -c "select count(*) from offline_flags")" 2
 check "offline cash recorded once" "$($P -c "select count(*) from payments where idempotency_key='$OK'")" 1
 denied "other tenant cannot post offline sale" $U2 "$(off $(uuidgen))"
+bk="books('$T','2000-01-01',current_date+1)"
+check "ledger balances" "$(as $U1 "select sum(balance)=0 from $bk")" t
+check "customer debts match sales" "$(as $U1 "select balance from $bk where code='1100'")" "$($P -c "select sum(total-coalesce((select sum(amount) from payments where sale_id=s.id),0)-coalesce((select sum(value-refund) from returns where sale_id=s.id),0)) from sales s where tenant_id='$T'")"
+denied "other tenant cannot read books" $U2 "select * from $bk"
+as $U1 "select post_journal('$(uuidgen)','$T',null,current_date,'Banked takings','1020','1000',500)" >/dev/null
+check "deposit posts to bank" "$(as $U1 "select count(*) from general_ledger('$T','1020',current_date,current_date+1) where amount=500")" 1
+denied "cannot close recent days" $U1 "select close_period('$T',current_date)"
+as $U1 "select close_period('$T',current_date-30)" >/dev/null
+denied "closed period rejects entries" $U1 "select post_journal('$(uuidgen)','$T',null,current_date-40,'Late entry','6010','1000',5)"

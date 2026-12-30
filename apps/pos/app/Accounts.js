@@ -1,0 +1,63 @@
+'use client'
+import { useEffect, useRef, useState } from 'react'
+const values = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)) }
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' })
+const csv = (name, rows) => { if (!rows.length) return
+  const cell = v => `"${String(v ?? '').replace(/^(?=[=+@]|-\D)/, "'").replace(/"/g, '""')}"`, a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([[Object.keys(rows[0]), ...rows.map(Object.values)].map(r => r.map(cell).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click() }
+
+export default function Accounts({ db, me, branches }) {
+  const t = me.tenant_id, owner = me.role === 'owner', key = useRef()
+  const [from, setFrom] = useState(today().slice(0, 8) + '01'), [to, setTo] = useState(today()), [branch, setBranch] = useState('')
+  const [rows, setRows] = useState([]), [accounts, setAccounts] = useState([]), [ledger, setLedger] = useState(), [ageing, setAgeing] = useState([]), [pending, setPending] = useState([]), [msg, setMsg] = useState('')
+  const range = { p_tenant: t, p_from: from, p_to: to, p_branch: branch || null }
+  async function load() {
+    setLedger()
+    setAccounts((await db.from('accounts').select('code,name').order('code')).data ?? [])
+    if (!owner) return
+    const b = await db.rpc('books', range)
+    if (b.error) return setMsg(b.error.message)
+    setRows(b.data); setAgeing((await db.rpc('debt_ageing', { p_tenant: t })).data ?? [])
+    setPending((await db.from('journals').select('id,day,memo,debit,credit,amount').eq('status', 'pending')).data ?? [])
+  }
+  useEffect(() => { if (from && to) load() }, [from, to, branch])
+  const run = async (query, done) => { const r = await query; setMsg(r.error ? r.error.message : done(r.data)); if (!r.error) load(); return !r.error }
+  const pick = (first, k) => rows.filter(r => r.code.startsWith(first)).reduce((s, r) => s + Number(r[k]), 0)
+  const at = code => Number(rows.find(r => r.code === code)?.balance ?? 0)
+  const income = -pick('4', 'period'), cogs = at('5000') && Number(rows.find(r => r.code === '5000').period), losses = Number(rows.find(r => r.code === '5100')?.period ?? 0), spent = pick('6', 'period')
+  const earned = -(pick('4', 'balance') + pick('5', 'balance') + pick('6', 'balance'))
+  const lines = list => list.map(([k, v]) => <div className="row" key={k}><span>{k}</span><strong>{Number(v).toFixed(2)}</strong></div>)
+  const options = accounts.map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)
+  return <>
+    <p role="status">{msg}</p>
+    <form onChange={() => { key.current = undefined }} onSubmit={async e => { const f = values(e), el = e.target; key.current ??= crypto.randomUUID()
+      if (await run(db.rpc('post_journal', { p_key: key.current, p_tenant: t, p_branch: f.branch || null, p_day: f.day, p_memo: f.memo, p_debit: f.debit, p_credit: f.credit, p_amount: f.amount }), s => s === 'pending' ? 'Sent to the owner for approval.' : 'Posted.')) { el.reset(); key.current = undefined } }}>
+      <h2>Record money: income, expense, deposit, transfer, write-off, opening balance</h2>
+      <label>Money goes to / cost (debit) <select name="debit">{options}</select></label>
+      <label>Comes from / income (credit) <select name="credit">{options}</select></label>
+      <input name="amount" type="number" min="0.01" step="0.01" placeholder="Amount KSh" required /><input name="day" type="date" defaultValue={today()} required />
+      <input name="memo" minLength={3} placeholder="Description" required />
+      <select name="branch">{owner && <option value="">Whole business</option>}{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select><button>Save</button>
+    </form>
+    {owner && <>
+      <section><input type="date" value={from} onChange={e => setFrom(e.target.value)} /><input type="date" value={to} onChange={e => setTo(e.target.value)} />
+        <select value={branch} onChange={e => setBranch(e.target.value)}><option value="">All branches</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></section>
+      {pending.length > 0 && <section><h2>Awaiting approval</h2>{pending.map(j => <div className="row" key={j.id}><span>{j.day} · {j.memo} · {j.debit} from {j.credit} · {j.amount}</span>
+        <span><button onClick={() => run(db.rpc('decide_journal', { p_id: j.id, p_ok: true }), () => 'Approved.')}>Approve</button> <button className="alt" onClick={() => run(db.rpc('decide_journal', { p_id: j.id, p_ok: false }), () => 'Rejected.')}>Reject</button></span></div>)}</section>}
+      <section><h2>Dashboard at {to}</h2>{lines([['Cash', at('1000')], ['M-Pesa', at('1010')], ['Bank', at('1020')], ['Customers owe', at('1100')], ['We owe suppliers', -at('2000')], ['Stock value', at('1200')]])}</section>
+      <section className="receipt"><h2>Profit and loss, {from} to {to}</h2>
+        {lines([['Income', income], ['Cost of goods sold', cogs], ['Gross profit', income - cogs], ['Stock losses', losses], ['Expenses', spent], ['Net profit', income - cogs - losses - spent]])}
+        <h2>Balance sheet at {to}</h2>
+        {lines([['Assets', pick('1', 'balance')], ['Liabilities', -pick('2', 'balance')], ['Owner equity', -pick('3', 'balance')], ['Profit to date', earned]])}
+        <button onClick={() => window.print()}>Print</button></section>
+      <section><h2>Trial balance (tap for the general ledger)</h2>
+        {rows.map(r => <button className="alt row" key={r.code} onClick={async () => { const g = await db.rpc('general_ledger', { p_tenant: t, p_code: r.code, p_from: from, p_to: to, p_branch: branch || null }); g.error ? setMsg(g.error.message) : setLedger({ r, data: g.data }) }}>
+          <span>{r.code} {r.name}</span><span>{r.balance > 0 ? `Dr ${r.balance}` : `Cr ${-r.balance}`}</span></button>)}
+        <button onClick={() => csv('trial-balance.csv', rows)}>Export CSV</button></section>
+      {ledger && <section><h2>{ledger.r.name}</h2>{ledger.data.map((g, i) => <div className="row" key={i}><span>{g.day} {g.memo}</span><span>{g.amount}</span></div>)}
+        <button onClick={() => csv(`ledger-${ledger.r.code}.csv`, ledger.data)}>Export CSV</button></section>}
+      <section><h2>Customer debt ageing (today, all branches)</h2>{ageing.map(a => <div className="row" key={a.customer}><span>{a.customer}</span><span>0–30: {a.d30} · 31–60: {a.d60} · 61–90: {a.d90} · 90+: {a.older}</span></div>)}</section>
+      <form onSubmit={e => { const f = values(e); run(db.rpc('close_period', { p_tenant: t, p_to: f.to }), () => 'Period closed.') }}><h2>Close books up to</h2><input name="to" type="date" required /><button>Close period</button></form>
+    </>}
+  </>
+}
