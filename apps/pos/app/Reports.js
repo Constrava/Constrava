@@ -8,6 +8,9 @@ export default function Reports({ db, branch, products, me }) {
   const [profit, setProfit] = useState(), [log, setLog] = useState([])
   useEffect(() => { setProfit(); if (day) db.rpc('profit_report', { p_branch: branch, p_day: day }).then(x => setProfit(x.data)) }, [branch, day])
   const history = () => db.from('audit_log').select('id,at,actor,area,action,before,after').order('id', { ascending: false }).limit(30).then(x => x.error ? setMsg(x.error.message) : setLog(x.data))
+  const [flags, setFlags] = useState([])
+  const loadFlags = () => db.from('offline_flags').select('id,detail,sale_id').eq('branch_id', branch).is('resolved_at', null).then(x => setFlags(x.data ?? []))
+  useEffect(() => { loadFlags() }, [branch])
   async function level(e) {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.target))
@@ -24,6 +27,10 @@ export default function Reports({ db, branch, products, me }) {
         {profit.uncosted > 0 && <small>{profit.uncosted} sale line(s) have no cost and are left out of profit.</small>}</>}
       <button onClick={() => window.print()}>Print</button>
     </section>
+    {flags.length > 0 && <section><h2>Offline sales to check</h2>
+      {flags.map(f => <div className="row" key={f.id}><span>{f.sale_id.slice(0, 8).toUpperCase()} · {f.detail}</span>
+        <button onClick={async () => { const { error } = await db.from('offline_flags').update({ resolved_at: new Date().toISOString() }).eq('id', f.id); error ? setMsg(error.message) : loadFlags() }}>Checked</button></div>)}
+    </section>}
     <section><h2>Low stock</h2>
       {r?.low.length === 0 && <span>Nothing at or below its reorder level.</span>}
       {r?.low.map((l, i) => <div className="row" key={i}><span>{l.name}</span><span>{l.on_hand} left (reorder at {l.level})</span></div>)}

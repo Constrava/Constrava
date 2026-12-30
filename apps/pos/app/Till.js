@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { enqueue } from './offline'
 
 export default function Till({ db, me, branch, products, onSold, onLock }) {
   const [q, setQ] = useState(''), [tier, setTier] = useState('retail'), [cart, setCart] = useState([])
   const [method, setMethod] = useState('cash'), [given, setGiven] = useState(''), [ref, setRef] = useState('')
   const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [unsure, setUnsure] = useState(false), key = useRef()
   const [customers, setCustomers] = useState([]), [customer, setCustomer] = useState('')
-  const loadCustomers = () => db.from('customer_balances').select('id,name,balance,credit_limit').order('name').then(r => setCustomers(r.data ?? []))
+  const loadCustomers = () => db.from('customer_balances').select('id,name,balance,credit_limit').order('name').then(r => r.data && setCustomers(r.data))
   useEffect(() => { loadCustomers() }, [products])
   const locked = busy || unsure, fresh = () => { key.current = undefined }
   const prices = p => p.product_prices.filter(x => x.tier === tier)
@@ -30,7 +31,15 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
     const { data, error } = await db.rpc('checkout', { p_key: key.current, p_branch: branch, p_tier: tier,
       p_lines: lines.map(l => ({ product_id: l.id, unit: l.unit, qty: +l.qty })), p_method: credit ? null : method,
       p_amount: credit ? null : method === 'cash' && given ? +given : total, p_reference: method === 'mpesa_manual' ? ref : null, p_customer: customer || null })
-    setBusy(false); setUnsure(!!error && !error.code); onLock(!!error && !error.code)
+    setBusy(false)
+    if (error && !error.code && method === 'cash' && tier === 'retail' && !customer && (given === '' || +given >= total)) {
+      try {
+        enqueue({ key: key.current, user: me.user_id, branch, total: total.toFixed(2), at: new Date().toISOString(), lines: lines.map(l => ({ product_id: l.id, unit: l.unit, qty: +l.qty, price: l.price })) })
+        setMsg(`Saved offline: KSh ${total.toFixed(2)}${+given > total ? `, change ${(given - total).toFixed(2)}` : ''}. Ref ${key.current.slice(0, 8).toUpperCase()}. It will send automatically.`)
+        setCart([]); setGiven(''); setUnsure(false); onLock(false); return fresh()
+      } catch { setMsg('This device could not save the sale.') }
+    }
+    setUnsure(!!error && !error.code); onLock(!!error && !error.code)
     if (error) return setMsg(error.code ? error.message : 'No reply. Press Complete again; it will not be recorded twice.')
     setMsg(method === 'cash' && +given > total ? `Sale done. Change KSh ${(given - total).toFixed(2)}` : 'Sale done.')
     setCart([]); setCustomer(''); setGiven(''); setRef(''); fresh(); onSold(data)

@@ -184,3 +184,11 @@ denied "proof of delivery needs a name" $D "select update_delivery('$DL','delive
 as $D "select update_delivery('$DL','delivered','Jane')" >/dev/null
 check "delivery completed" "$($P -c 'select status from deliveries')" delivered
 denied "cannot reschedule a delivered sale" $U1 "select schedule_delivery('$(uuidgen)','$S1','Elsewhere','0700000001',current_date,null)"
+have=$($P -c "select on_hand::int from stock where branch_id='$B' and product_id='$I'"); OK=$(uuidgen)
+off(){ echo "select offline_sale('$1','$B','[{\"product_id\":\"$I\",\"unit\":\"bag\",\"qty\":$((have+2)),\"price\":750}]',now())"; }
+as $U1 "$(off $OK)" >/dev/null; as $U1 "$(off $OK)" >/dev/null
+check "offline sale kept when stock short, once" "$($P -c "select count(*) from sales where idempotency_key='$OK'")" 1
+check "offline stock stops at zero" "$($P -c "select on_hand::int from stock where branch_id='$B' and product_id='$I'")" 0
+check "shortage and price difference flagged" "$($P -c "select count(*) from offline_flags")" 2
+check "offline cash recorded once" "$($P -c "select count(*) from payments where idempotency_key='$OK'")" 1
+denied "other tenant cannot post offline sale" $U2 "$(off $(uuidgen))"

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Sales from './Sales'
 import Till from './Till'
+import Offline, { recall, remember } from './offline'
 import Deliveries from './Deliveries'
 import Reports from './Reports'
 import Customers from './Customers'
@@ -31,17 +32,22 @@ export default function Page() {
   }, [])
   async function loadBranches() {
     const { data, error } = await db.from('branches').select('id,name,tenant_id').order('name')
-    if (error) return setMsg(error.message)
-    const m = await db.from('memberships').select('tenant_id,role,branch_id').eq('user_id', user.id).maybeSingle()
+    if (error) {
+      const saved = !error.code && recall('shop-' + user.id)
+      if (!saved) return setMsg(error.message)
+      setMe(saved.me); setBranches(saved.branches); setBranch(saved.branches[0]?.id ?? ''); return setMsg('Offline: using saved data.')
+    }
+    const m = await db.from('memberships').select('tenant_id,role,branch_id,user_id').eq('user_id', user.id).maybeSingle()
     if (m.error) return setMsg(m.error.message)
     const mine = data.filter(b => !m.data?.branch_id || b.id === m.data.branch_id)
+    remember('shop-' + user.id, { me: m.data, branches: mine })
     setMe(m.data); setBranches(mine); setBranch(b => mine.some(x => x.id === b) ? b : mine[0]?.id ?? '')
   }
   async function loadProducts() {
     const { data, error } = await db.from('products')
       .select('id,sku,name,base_unit,barcode,product_prices(unit,price,tier),stock(branch_id,on_hand)').order('name')
-    if (error) return setMsg(error.message)
-    setProducts(data)
+    if (error) { const saved = !error.code && recall('products-' + user.id); return saved ? setProducts(saved) : setMsg(error.message) }
+    remember('products-' + user.id, data); setProducts(data)
   }
   useEffect(() => { setMe(); setBranches(undefined); if (user) loadBranches() }, [user?.id])
   useEffect(() => { if (branch) loadProducts() }, [branch])
@@ -89,6 +95,7 @@ export default function Page() {
         <button className="alt" disabled={locked} onClick={() => db.auth.signOut()}>Sign out</button>
       </section>
       {me && <>
+        <Offline db={db} userId={user.id} onSent={loadProducts} />
         {!['storekeeper', 'driver'].includes(me.role) && <div hidden={tab !== 'Till'}><Till key={branch} db={db} me={me} branch={branch} products={products} onLock={setLocked}
           onSold={id => { setSold(id); setTab('Sales'); loadProducts() }} /></div>}
         {tab === 'Customers' && <Customers db={db} me={me} branch={branch} />}

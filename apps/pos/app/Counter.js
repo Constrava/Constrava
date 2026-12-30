@@ -1,5 +1,6 @@
 'use client'
 import { useRef, useState } from 'react'
+import { read } from './offline'
 
 export default function Counter({ db, me, branch, products, onChange }) {
   const [msg, setMsg] = useState(''), keys = useRef({})
@@ -13,7 +14,7 @@ export default function Counter({ db, me, branch, products, onChange }) {
   }
   return <>
     <p role="status">{msg}</p>
-    {me.role !== 'storekeeper' && <form onChange={() => delete keys.current.c} onSubmit={e => run(e, 'c', 'close_cash', f => ({ p_counted: f.counted }),
+    {me.role !== 'storekeeper' && <form onChange={() => delete keys.current.c} onSubmit={e => read().length ? (e.preventDefault(), setMsg('Send the offline sales before closing the cash.')) : run(e, 'c', 'close_cash', f => ({ p_counted: f.counted }),
       v => v == 0 ? 'Cash balances.' : `Cash is ${v > 0 ? 'over' : 'short'} by KSh ${Math.abs(v)}.`)}>
       <h2>Cash-up (takings only, leave out the float)</h2>
       <input name="counted" type="number" min="0" step="0.01" placeholder="Cash counted KSh" required /><button>Close</button>
