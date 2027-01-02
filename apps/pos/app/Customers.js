@@ -22,8 +22,8 @@ export default function Customers({ db, me, branch }) {
   const who = list.find(c => c.id === open)
   return <>
     <p role="status">{msg}</p>
-    <form onSubmit={e => { const f = values(e); run(e, db.from('customers').insert({ tenant_id: me.tenant_id, name: f.name, phone: f.phone, credit_limit: f.limit || 0 }), 'Customer added.') }}>
-      <h2>New customer</h2><input name="name" placeholder="Name" minLength={2} required /><input name="phone" placeholder="Phone" required />
+    <form onSubmit={e => { const f = values(e); run(e, db.from('customers').insert({ tenant_id: me.tenant_id, name: f.name, phone: f.phone, kra_pin: f.pin || null, credit_limit: f.limit || 0 }), 'Customer added.') }}>
+      <h2>New customer</h2><input name="name" placeholder="Name" minLength={2} required /><input name="phone" placeholder="Phone" required /><input name="pin" placeholder="KRA PIN (optional)" />
       {boss && <input name="limit" type="number" min="0" step="0.01" placeholder="Credit limit KSh" />}<button>Add</button>
     </form>
     <section><h2>Customers</h2>

@@ -227,3 +227,9 @@ as $U1 "select pay_payroll('$RUN','1020')" >/dev/null
 check "advance cleared" "$(as $U1 "select coalesce(sum(balance),0)::int from $bk where code='1150'")" 0
 check "payable equals statutory and employer amounts" "$(as $U1 "select -balance from $bk where code='2200'")" "$($P -c 'select nssf+shif+housing+paye+other+employer from payslips')"
 check "books balance after payroll" "$(as $U1 "select sum(balance)=0 from $bk")" t
+ex(){ echo "tax_export('$T','$1','2000-01-01',current_date+1)"; }
+vs=$(as $U1 "select coalesce(sum((j->>'vat')::numeric),0) from $(ex sales) j"); vr=$(as $U1 "select coalesce(sum((j->>'vat')::numeric),0) from $(ex returns) j")
+check "VAT schedules agree with ledger" "$(as $U1 "select abs(-balance-($vs-$vr))<1 from $bk where code='2100'")" t
+check "payroll schedule has approved month" "$(as $U1 "select count(*) from $(ex payroll) j")" 1
+denied "other tenant cannot export" $U2 "select * from $(ex sales)"
+denied "manager or staff cannot export" $D "select * from $(ex payroll)"

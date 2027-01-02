@@ -35,6 +35,16 @@ export default function Accounts({ db, me, branches }) {
   const at = code => Number(rows.find(r => r.code === code)?.balance ?? 0)
   const income = -pick('4', 'period'), cogs = at('5000') && Number(rows.find(r => r.code === '5000').period), losses = Number(rows.find(r => r.code === '5100')?.period ?? 0), spent = pick('6', 'period')
   const earned = -(pick('4', 'balance') + pick('5', 'balance') + pick('6', 'balance'))
+  const moved = codes => -rows.filter(r => codes.includes(r.code)).reduce((s, r) => s + Number(r.period), 0)
+  const cashCodes = ['1000', '1010', '1020'], closing = cashCodes.reduce((s, c) => s + at(c), 0), change = -moved(cashCodes)
+  const flow = [['Profit for the period', -(pick('4', 'period') + pick('5', 'period') + pick('6', 'period'))],
+    ['Customer debts and staff advances', moved(['1100', '1150'])], ['Stock', moved(['1200', '1290'])], ['Supplier debts', moved(['2000'])], ['Tax, payroll and statutory balances', moved(['1300', '2100', '2200'])]]
+  const operating = flow.reduce((s, x) => s + x[1], 0), investing = moved(['1500']), financing = moved(['2300', '3000', '3100'])
+  async function exportTax(kind) {
+    const { data, error } = await db.rpc('tax_export', { p_tenant: t, p_kind: kind, p_from: from, p_to: to })
+    if (error) return setMsg(error.message)
+    data.length ? csv(`${kind}-${from}-to-${to}.csv`, data) : setMsg('Nothing to export for those dates.')
+  }
   const lines = list => list.map(([k, v]) => <div className="row" key={k}><span>{k}</span><strong>{Number(v).toFixed(2)}</strong></div>)
   const options = accounts.map(a => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)
   return <>
@@ -59,6 +69,12 @@ export default function Accounts({ db, me, branches }) {
         <h2>Balance sheet at {to}</h2>
         {lines([['Assets', pick('1', 'balance')], ['Liabilities', -pick('2', 'balance')], ['Owner equity', -pick('3', 'balance')], ['Profit to date', earned]])}
         <button onClick={() => window.print()}>Print</button></section>
+      <section className="receipt"><h2>Cash flow, {from} to {to}</h2>
+        {lines([['Opening cash, M-Pesa and bank', closing - change], ...flow, ['Net cash from operations', operating], ['Equipment and other fixed assets', investing], ['Loans, owner money and opening balances', financing], ['Closing cash, M-Pesa and bank', closing]])}
+        <button onClick={() => window.print()}>Print</button></section>
+      <section><h2>Tax schedules, {from} to {to} (all branches)</h2>
+        {[['sales', 'VAT sales'], ['returns', 'VAT returns and credits'], ['purchases', 'Supplier invoices'], ['payroll', 'Payroll and statutory']].map(([k, l]) => <button key={k} onClick={() => exportTax(k)}>{l} CSV</button>)}
+      </section>
       <section><h2>Trial balance (tap for the general ledger)</h2>
         {rows.map(r => <button className="alt row" key={r.code} onClick={async () => { const g = await db.rpc('general_ledger', { p_tenant: t, p_code: r.code, p_from: from, p_to: to, p_branch: branch || null }); g.error ? setMsg(g.error.message) : setLedger({ r, data: g.data }) }}>
           <span>{r.code} {r.name}</span><span>{r.balance > 0 ? `Dr ${r.balance}` : `Cr ${-r.balance}`}</span></button>)}
