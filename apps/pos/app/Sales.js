@@ -6,7 +6,7 @@ export default function Sales({ db, branch, tick, role, openId }) {
   const key = useRef()
   async function load() {
     const { data, error } = await db.from('sales')
-      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,vat_amount,products(name)),payments(id,method,amount,reference),returns(id,line_id,qty,value,refund,method)')
+      .select('id,total,created_at,sale_lines(id,qty,unit,line_total,vat_amount,products(name)),payments(id,method,amount,reference,verified),returns(id,line_id,qty,value,refund,method)')
       .eq('branch_id', branch).order('created_at', { ascending: false }).limit(10)
     error ? setMsg(error.message) : setSales(data)
   }
@@ -52,7 +52,7 @@ export default function Sales({ db, branch, tick, role, openId }) {
       <div className="row"><strong>Total</strong><strong>KSh {sale.total}</strong></div>
       {sum(sale.sale_lines, 'vat_amount') > 0 && <div className="row"><span>Includes VAT</span><span>{sum(sale.sale_lines, 'vat_amount').toFixed(2)}</span></div>}
       {biz?.footer && <div className="row"><span>{biz.footer}</span></div>}
-      {sale.payments.map(p => <div className="row" key={p.id}><span>{p.method === 'write_off' ? 'Written off' : p.method === 'cash' ? 'Cash' : 'M-Pesa (entered by staff) ' + p.reference}</span><span>{p.amount}</span></div>)}
+      {sale.payments.map(p => <div className="row" key={p.id}><span>{p.method === 'write_off' ? 'Written off' : p.method === 'cash' ? 'Cash' : (p.verified ? 'M-Pesa (confirmed) ' : 'M-Pesa (entered by staff) ') + p.reference}</span><span>{p.amount}</span></div>)}
       <div className="row"><span>Balance</span><span>KSh {(sale.total - paid(sale)).toFixed(2)}</span></div>
       {sale.returns.map(r => <div className="row" key={r.id}><span>Returned {r.qty} · refunded {r.refund} {r.method === 'cash' ? 'cash' : 'M-Pesa'}</span><span>−{r.value}</span></div>)}
       {['owner', 'manager'].includes(role) && <form onSubmit={giveBack} onChange={() => { back.current = undefined }}>

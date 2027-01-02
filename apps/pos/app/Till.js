@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { enqueue } from './offline'
+import MpesaPrompt from './MpesaPrompt'
 
 export default function Till({ db, me, branch, products, onSold, onLock }) {
   const [q, setQ] = useState(''), [tier, setTier] = useState('retail'), [cart, setCart] = useState([])
@@ -74,6 +75,7 @@ export default function Till({ db, me, branch, products, onSold, onLock }) {
         <option value="">Walk-in customer</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name} (owes {c.balance} of {c.credit_limit})</option>)}</select>
       <select value={method} disabled={locked} onChange={e => { setMethod(e.target.value); fresh() }}><option value="cash">Cash</option><option value="mpesa_manual">M-Pesa (manual)</option><option value="credit">Pay later</option></select>
       {method === 'cash' && <input type="number" min="0" step="0.01" placeholder="Cash given" value={given} disabled={locked} onChange={e => { setGiven(e.target.value); fresh() }} />}
+      {method === 'mpesa_manual' && <MpesaPrompt db={db} branch={branch} amount={total} onPaid={c => { setRef(c); fresh() }} />}
       {method === 'mpesa_manual' && <input placeholder="M-Pesa code" value={ref} disabled={locked} onChange={e => { setRef(e.target.value); fresh() }} />}
       {short && <small>Part payment: the rest stays as a balance.</small>}
       <button className="wide" disabled={busy || !lines.length || lines.some(l => !(l.qty > 0) || l.price === undefined) || (method === 'cash' && given !== '' && !(+given > 0))} onClick={pay}>Complete sale</button>

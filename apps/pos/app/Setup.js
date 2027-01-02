@@ -6,7 +6,16 @@ export function Settings({ db, me }) {
   const [s, setS] = useState(), [msg, setMsg] = useState('')
   useEffect(() => { db.from('business_settings').select('*').maybeSingle().then(r => r.error ? setMsg(r.error.message) : setS(r.data ?? {})) }, [])
   if (!s) return <p>{msg}</p>
-  return <form onSubmit={async e => { const f = values(e)
+  return <><form onSubmit={async e => { const f = values(e), el = e.target
+    const { error } = await db.rpc('set_mpesa', { p_tenant: me.tenant_id, p_env: f.env, p_shortcode: f.shortcode, p_till: f.till, p_key: f.key, p_secret: f.secret, p_passkey: f.passkey })
+    setMsg(error ? error.message : 'M-Pesa settings saved.'); if (!error) el.reset() }}>
+    <h2>M-Pesa (Daraja)</h2><small>Saved keys are never shown again.</small>
+    <select name="env"><option value="sandbox">Test (sandbox)</option><option value="production">Live</option></select>
+    <input name="shortcode" placeholder="Paybill or store number" required /><input name="till" placeholder="Till number (Buy Goods only)" />
+    {[['key', 'Consumer key'], ['secret', 'Consumer secret'], ['passkey', 'Passkey']].map(([n, l]) => <input key={n} name={n} type="password" autoComplete="off" placeholder={l} required />)}
+    <button>Save M-Pesa settings</button>
+  </form>
+  <form onSubmit={async e => { const f = values(e)
     const { error } = await db.from('business_settings').upsert({ ...f, vat_enabled: !!f.vat_enabled, tenant_id: me.tenant_id })
     setMsg(error ? error.message : 'Saved.') }}>
     <h2>Receipt and tax details</h2><p role="status">{msg}</p>
@@ -15,7 +24,7 @@ export function Settings({ db, me }) {
     <label><input type="checkbox" name="vat_enabled" defaultChecked={s.vat_enabled} /> Charge VAT (shelf prices include it)</label>
     <label>VAT rate % <input type="number" name="vat_rate" step="0.01" min="0" max="50" defaultValue={s.vat_rate ?? 16} required /></label>
     <button>Save</button>
-  </form>
+  </form></>
 }
 
 export function Units({ db, me, products, onChange }) {

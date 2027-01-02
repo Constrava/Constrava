@@ -233,3 +233,14 @@ check "VAT schedules agree with ledger" "$(as $U1 "select abs(-balance-($vs-$vr)
 check "payroll schedule has approved month" "$(as $U1 "select count(*) from $(ex payroll) j")" 1
 denied "other tenant cannot export" $U2 "select * from $(ex sales)"
 denied "manager or staff cannot export" $D "select * from $(ex payroll)"
+as $U1 "select set_mpesa('$T','sandbox','174379','','consumer-key-x','consumer-secret-x','passkey-xxxxxx')" >/dev/null
+denied "keys cannot be read back" $U1 "select consumer_secret from mpesa_settings"
+MR=$(uuidgen); st(){ echo "select start_mpesa('$1','$B','254700000001',800)"; }
+check "prompt created once" "$(as $U1 "$(st $MR)")$(as $U1 "$(st $MR)")" tf
+denied "no second prompt while waiting" $U1 "$(st $(uuidgen))"
+denied "callback token not readable" $U1 "select token from mpesa_requests"
+as $U1 "select receive_stock('$B','$I',3)" >/dev/null
+$P -c "update mpesa_requests set status='paid', receipt='QWERTY1234' where id='$MR'"
+as $U1 "select checkout('$(uuidgen)','$B','$L1','retail','mpesa_manual',800,'QWERTY1234')" >/dev/null
+check "confirmed code marks payment verified" "$($P -c "select verified from payments where reference='QWERTY1234'")" t
+denied "confirmed money cannot be spent twice" $U1 "select checkout('$(uuidgen)','$B','$L1','retail','mpesa_manual',800,'QWERTY1234')"
